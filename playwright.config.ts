@@ -2,11 +2,15 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * ブラウザでの自動テスト（E2E）。
- * - ブラウザはパソコンに入っている Microsoft Edge を使う（Playwright のブラウザはダウンロードしない）
+ * - Windows ではパソコンに入っている Microsoft Edge を使う（Playwright のブラウザはダウンロードしない）
+ * - それ以外（クラウドの作業環境・Linux など）では Playwright の Chromium を使う
+ *   （初回に `npx playwright install --with-deps chromium` が必要）。PW_CHANNEL で上書きできる
  * - アプリは Vite の開発サーバーを 5176 番で起動する（5175 番は普段の開発サーバー用に空けておく）
  * 実行: npm run test:e2e
  */
 const PORT = 5176;
+/** 使うブラウザ（undefined = Playwright の Chromium） */
+const CHANNEL = process.env.PW_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
 
 export default defineConfig({
   testDir: './e2e',
@@ -18,7 +22,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    channel: 'msedge',
+    channel: CHANNEL,
     headless: true,
     viewport: { width: 393, height: 852 },
     locale: 'ja-JP',

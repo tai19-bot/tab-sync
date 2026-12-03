@@ -12,7 +12,7 @@
 | `npm run dev` | 開発サーバー（http://localhost:5175） |
 | `npm run dev:host` | 同じWi-Fiの iPhone から開ける開発サーバー |
 | `npm test` | 単体テスト（Vitest） |
-| `npm run test:e2e` | 画面の自動テスト（Playwright・Microsoft Edge を使用）。押し間違いの原因になるボタンの重なりも検査する |
+| `npm run test:e2e` | 画面の自動テスト（Playwright。Windows は Microsoft Edge、それ以外は Playwright の Chromium）。押し間違いの原因になるボタンの重なりも検査する |
 | `npm run build` | 型チェック＋本番ビルド（`dist/`。Service Worker も生成） |
 | `npm run deploy` | Cloudflare Workers へデプロイ |
 | `npm run deploy:preview` | プレビューURLへアップロード（本番は変えない） |
