@@ -12,6 +12,7 @@ import {
   closePad,
   closeSheet,
   expect,
+  fakeLiveApi,
   fakeShareApi,
   importBackup,
   makeBackup,
@@ -45,6 +46,7 @@ const VIDEO_REF = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId:
 /** 曲一覧に検査用の2曲（TAB音の曲・動画の曲。セクション・テンポ変更・弱起・16分割・コードあり）を読み込む */
 async function loadFixture(page: Page): Promise<void> {
   await fakeShareApi(page, new Map());
+  await fakeLiveApi(page, new Map());
   await openApp(page);
   await importBackup(page, makeBackup([richSong(SYNTH), richSong(VIDEO, VIDEO_REF)]), [SYNTH, VIDEO]);
 }
@@ -154,13 +156,15 @@ const STATES: State[] = [
   { key: 'video-pad-closed', name: '動画の曲・入力パッドを閉じている', enter: closePad, scroll: '.tab-scroll' },
   {
     key: 'share-sheet',
-    name: 'リンクで共有（共有リンクを作った後のシート）',
+    name: '共有シート（連動リンクと固定リンクを作った後）',
     enter: async (page) => {
       await page.getByRole('button', { name: '曲のメニュー' }).click();
-      await page.getByRole('button', { name: 'リンクで共有する' }).click();
-      const sheet = page.getByRole('dialog', { name: 'リンクで共有' });
-      await sheet.getByRole('button', { name: '共有リンクを作る' }).click();
-      await expect(sheet.getByRole('button', { name: '共有をやめる' })).toBeVisible();
+      await page.getByRole('button', { name: '共有する' }).click();
+      const sheet = page.getByRole('dialog', { name: '共有' });
+      await sheet.getByRole('button', { name: '連動リンクを作る' }).click();
+      await expect(sheet.getByRole('button', { name: '連動共有をやめる' })).toBeVisible();
+      await sheet.getByRole('button', { name: '今の内容で固定リンクを作る' }).click();
+      await expect(sheet.locator('.snapshot-row')).toHaveCount(1);
     },
     leave: closeSheet,
     scroll: null,

@@ -3,15 +3,19 @@ import { useEffect, useState } from 'react';
 /**
  * 画面の切り替え。
  * - 曲一覧・曲の画面は URL の # で表す（#/ と #/song/<id>）
- * - 共有リンクは /s/<id>（アプリを入れていない人もそのまま開ける短い URL）
+ * - 共有リンク（アプリを入れていない人もそのまま開ける短い URL）: /s/<id> = 固定リンク、/l/<id> = 連動リンク
  */
-export type Route = { name: 'list' } | { name: 'song'; id: string } | { name: 'shared'; id: string };
+export type Route =
+  | { name: 'list' }
+  | { name: 'song'; id: string }
+  | { name: 'shared'; id: string }
+  | { name: 'live'; id: string };
 
 const ROUTE_EVENT = 'tabsync:route';
 
 export function parseRoute(pathname: string, hash: string): Route {
-  const shared = /^\/s\/([A-Za-z0-9]+)\/?$/.exec(pathname);
-  if (shared) return { name: 'shared', id: shared[1] };
+  const shared = /^\/(s|l)\/([A-Za-z0-9]+)\/?$/.exec(pathname);
+  if (shared) return { name: shared[1] === 'l' ? 'live' : 'shared', id: shared[2] };
   const m = /^#\/song\/([^/?#]+)/.exec(hash);
   return m ? { name: 'song', id: decodeURIComponent(m[1]) } : { name: 'list' };
 }
@@ -38,13 +42,14 @@ export function useRoute(): Route {
 
 function routeUrl(route: Route): string {
   if (route.name === 'shared') return `/s/${route.id}`;
+  if (route.name === 'live') return `/l/${route.id}`;
   return route.name === 'song' ? `/#/song/${encodeURIComponent(route.id)}` : '/#/';
 }
 
 /** 画面を移る。replace = 履歴に残さない（共有の画面から、追加した曲へ移るときなど） */
 export function navigate(route: Route, { replace = false }: { replace?: boolean } = {}): void {
   // 今までどおり # だけで移れるときは location.hash を使う（戻るボタンの動きを変えないため）
-  if (!replace && route.name !== 'shared' && location.pathname === '/') {
+  if (!replace && (route.name === 'list' || route.name === 'song') && location.pathname === '/') {
     location.hash = route.name === 'song' ? `#/song/${encodeURIComponent(route.id)}` : '#/';
     return;
   }

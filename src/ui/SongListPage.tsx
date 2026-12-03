@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { duplicateSong, songDisplayTitle } from '../model/song';
 import type { Song } from '../model/types';
 import { parseBackupText, reassignSongId } from '../model/validate';
 import { addSong, addSongs, removeSong, sortedSongs, useLibrary } from '../state/library';
 import { mergePalette, updateSettings, useSettings } from '../state/settings';
 import { parseShareLink } from '../share/api';
-import { stopSharing, useShares } from '../share/shares';
+import { leaveLive, stopLive, syncAll, useLive } from '../share/live';
+import { stopAllSnapshots, useShares } from '../share/shares';
 import { showToast } from '../state/toast';
 import { backupFileName, deliverJson, makeBackup } from '../storage/backup';
 import { Sheet, formatDate } from './common';
@@ -35,6 +36,12 @@ export function SongListPage() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('');
   const shared = useShares((st) => st.bySong);
+  const links = useLive((st) => st.links);
+
+  // 連動している曲は、一覧を開いたときに最新にする
+  useEffect(() => {
+    void syncAll();
+  }, []);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const daysSinceBackup = lastBackupAt ? Math.floor((Date.now() - lastBackupAt) / DAY) : null;
@@ -72,7 +79,7 @@ export function SongListPage() {
     if (!linkId) return;
     setLinkOpen(false);
     setLinkText('');
-    navigate({ name: 'shared', id: linkId });
+    navigate({ name: linkId.kind === 'live' ? 'live' : 'shared', id: linkId.id });
   };
 
   return (
@@ -117,7 +124,11 @@ export function SongListPage() {
               <button className="song-card-main" onClick={() => navigate({ name: 'song', id: s.id })}>
                 <div className="song-title">
                   {songDisplayTitle(s)}
-                  {shared[s.id] && <span className="share-pill">共有中</span>}
+                  {links[s.id] ? (
+                    <span className="share-pill">{links[s.id].role === 'owner' ? '連動共有中' : '共有された曲'}</span>
+                  ) : (
+                    shared[s.id] && <span className="share-pill">固定リンクあり</span>
+                  )}
                 </div>
                 <div className="song-meta">
                   {s.artist && <span>{s.artist}・</span>}
@@ -169,16 +180,21 @@ export function SongListPage() {
             <button
               className="danger"
               onClick={async () => {
-                const isShared = !!useShares.getState().bySong[menuSong.id];
-                const note = isShared ? '\n共有リンクも止まり、見られなくなります。' : '';
+                const link = useLive.getState().links[menuSong.id];
+                const hasSnapshots = !!useShares.getState().bySong[menuSong.id];
+                const ownsLive = link?.role === 'owner';
+                const note =
+                  ownsLive || hasSnapshots
+                    ? '\nこの曲の共有リンクも止まり、見られなくなります（相手の端末の曲は消えません）。'
+                    : '';
                 if (!window.confirm(`「${songDisplayTitle(menuSong)}」を削除しますか？\nこの操作は元に戻せません。${note}`)) return;
-                if (isShared) {
-                  try {
-                    await stopSharing(menuSong.id);
-                  } catch (e) {
-                    showToast(`共有を止められなかったため、削除をやめました: ${e instanceof Error ? e.message : String(e)}`, 6000);
-                    return;
-                  }
+                try {
+                  if (ownsLive) await stopLive(menuSong.id);
+                  else if (link) leaveLive(menuSong.id);
+                  if (hasSnapshots) await stopAllSnapshots(menuSong.id);
+                } catch (e) {
+                  showToast(`共有を止められなかったため、削除をやめました: ${e instanceof Error ? e.message : String(e)}`, 6000);
+                  return;
                 }
                 await removeSong(menuSong.id);
                 setMenuSong(null);
@@ -200,7 +216,7 @@ export function SongListPage() {
           }}
         >
           <p className="field-hint">
-            送ってもらった共有リンクを貼り付けてください。開いた画面の「自分のアプリに追加」で、自分の曲として追加できます。
+            送ってもらった共有リンク（連動リンク・固定リンクのどちらでも）を貼り付けてください。開いた画面の「自分のアプリに追加」で、自分の曲として追加できます。
           </p>
           <input
             className="share-url"

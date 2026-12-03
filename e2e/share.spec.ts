@@ -1,12 +1,19 @@
 /**
- * リンクで共有: 共有リンクを作る・内容を反映する・やめる / 共有リンクで見る（見るだけ）/ 自分のアプリに追加 / リンクから追加。
- * サーバー（/api/shares）はテスト内の偽物（helpers の fakeShareApi）で置き換える。
+ * 共有: 固定リンク（完成版）を作る・止める / 共有リンクで見る（見るだけ）/ 自分のアプリに追加 / リンクから追加 /
+ * 連動共有（2台の端末: オーナーの変更が相手に反映・編集もできる共有で相手の変更が戻ってくる・閲覧のみへの切り替え・停止）。
+ * サーバーはテスト内の偽物（helpers の fakeShareApi / fakeLiveApi）で置き換える。
  */
+import type { Browser, Page, TestInfo } from '@playwright/test';
 import {
   closePad,
   createSongViaUI,
   expect,
+  fakeLiveApi,
   fakeShareApi,
+  fretsIn,
+  preparePage,
+  syncNow,
+  type StoredLive,
   makeBackup,
   openApp,
   pressFret,
@@ -21,53 +28,43 @@ function sharedFixture(title: string) {
   return makeBackup([richSong(title, { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId: 'dQw4w9WgXcQ' })]).songs[0];
 }
 
-test('共有リンクを作り、編集を反映し、共有をやめる', async ({ page }) => {
+test('固定リンク（完成版）: 作ったあとに曲を直しても、リンク先は変わらない・止められる', async ({ page }) => {
   const store = new Map<string, Stored>();
   await fakeShareApi(page, store);
   await openApp(page);
-  await createSongViaUI(page, { title: '共有する曲' });
+  await createSongViaUI(page, { title: '完成版の曲' });
   await tapCell(page, 0, 0, 5);
   await pressFret(page, '3');
   await waitSaved(page);
 
   await page.getByRole('button', { name: '曲のメニュー' }).click();
-  await page.getByRole('button', { name: 'リンクで共有する' }).click();
-  const sheet = page.getByRole('dialog', { name: 'リンクで共有' });
-  await sheet.getByRole('button', { name: '共有リンクを作る' }).click();
-
-  const urlBox = sheet.getByRole('textbox', { name: '共有リンク' });
-  await expect(urlBox).toHaveValue(/\/s\/share0000$/);
-  await expect(sheet.getByText('リンク先は最新の内容です')).toBeVisible();
+  await page.getByRole('button', { name: '共有する' }).click();
+  const sheet = page.getByRole('dialog', { name: '共有' });
+  await sheet.getByRole('button', { name: '今の内容で固定リンクを作る' }).click();
+  await expect(sheet.locator('.snapshot-row')).toHaveCount(1);
   expect(store.size).toBe(1);
-  expect((store.get('share0000')!.song as { title: string }).title).toBe('共有する曲');
+  const [shareId] = [...store.keys()];
+  const fixed = JSON.stringify(store.get(shareId)!.song);
 
-  // 編集すると「まだ反映されていない」と出て、反映できる
+  // 直しても、固定リンクの内容は変わらない（サーバーへ送らない）
   await page.keyboard.press('Escape');
   await tapCell(page, 0, 1, 5);
   await pressFret(page, '5');
   await waitSaved(page);
-  await page.getByRole('button', { name: '曲のメニュー' }).click();
-  await page.getByRole('button', { name: 'リンクで共有（共有中）' }).click();
-  await expect(sheet.getByText('まだリンク先に反映されていません')).toBeVisible();
-  const before = store.get('share0000')!.updatedAt;
-  await sheet.getByRole('button', { name: '反映する' }).click();
-  await expect(sheet.getByText('リンク先は最新の内容です')).toBeVisible();
-  expect(store.get('share0000')!.updatedAt).toBeGreaterThanOrEqual(before);
-  const sharedEvents = (store.get('share0000')!.song as { measures: { events: unknown[] }[] }).measures[0].events;
-  expect(sharedEvents.length).toBe(2);
+  await page.waitForTimeout(2500);
+  expect(JSON.stringify(store.get(shareId)!.song)).toBe(fixed);
 
-  // 曲一覧に「共有中」
-  await page.keyboard.press('Escape');
+  // 曲一覧に「固定リンクあり」
   await page.getByRole('button', { name: '曲一覧へ' }).click();
-  await expect(page.locator('.song-card', { hasText: '共有する曲' }).locator('.share-pill')).toHaveText('共有中');
+  await expect(page.locator('.song-card', { hasText: '完成版の曲' }).locator('.share-pill')).toHaveText('固定リンクあり');
 
-  // 共有をやめる
-  await page.locator('.song-card', { hasText: '共有する曲' }).locator('.song-card-main').click();
+  // 固定リンクを止める
+  await page.locator('.song-card', { hasText: '完成版の曲' }).locator('.song-card-main').click();
   await page.getByRole('button', { name: '曲のメニュー' }).click();
-  await page.getByRole('button', { name: 'リンクで共有（共有中）' }).click();
+  await page.getByRole('button', { name: '共有（固定リンクあり）' }).click();
   page.once('dialog', (d) => void d.accept());
-  await sheet.getByRole('button', { name: '共有をやめる' }).click();
-  await expect(sheet.getByRole('button', { name: '共有リンクを作る' })).toBeVisible();
+  await sheet.locator('.snapshot-row').getByRole('button', { name: '止める' }).click();
+  await expect(sheet.locator('.snapshot-row')).toHaveCount(0);
   expect(store.size).toBe(0);
 });
 
@@ -148,3 +145,117 @@ test('曲一覧の「リンクから追加」で共有リンクを開ける・�
   await page.goto('/s/nothing999');
   await expect(page.getByRole('alert')).toContainText('見つかりません');
 });
+
+/** 2台目の端末（別のブラウザのコンテキスト = 保存場所も別） */
+async function secondDevice(browser: Browser, testInfo: TestInfo, store: Map<string, StoredLive>): Promise<Page> {
+  const ctx = await browser.newContext({ baseURL: testInfo.project.use.baseURL, viewport: { width: 393, height: 852 } });
+  await preparePage(ctx);
+  await fakeLiveApi(ctx, store);
+  return ctx.newPage();
+}
+
+test('連動共有: 編集もできる共有で、お互いの変更が反映される・閲覧のみに切り替え・停止', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const store = new Map<string, StoredLive>();
+  await fakeLiveApi(page, store);
+
+  // オーナー（1台目）: 曲を作って「編集もできる」連動リンクを作る
+  await openApp(page);
+  await createSongViaUI(page, { title: '連動する曲' });
+  await tapCell(page, 0, 0, 5);
+  await pressFret(page, '3');
+  await waitSaved(page);
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有する' }).click();
+  const sheet = page.getByRole('dialog', { name: '共有' });
+  await sheet.getByRole('button', { name: '編集もできる' }).click();
+  await sheet.getByRole('button', { name: '連動リンクを作る' }).click();
+  const url = await sheet.getByRole('textbox', { name: '共有リンク' }).inputValue();
+  expect(url).toMatch(/\/l\/live[0-9a-z]+$/);
+  const shareId = url.split('/l/')[1];
+  await page.keyboard.press('Escape');
+  await closePad(page);
+
+  // 相手（2台目）: リンクを開いて「自分のアプリに追加（連動）」
+  const other = await secondDevice(browser, testInfo, store);
+  await other.goto(`/l/${shareId}`);
+  await expect(other.locator('.shared-bar')).toContainText('編集もできる連動共有');
+  await other.getByRole('button', { name: '自分のアプリに追加（連動）' }).click();
+  await expect(other).toHaveURL(/\/#\/song\//);
+  await expect.poll(() => fretsIn(other, 0)).toEqual([{ cell: 0, string: 5, text: '3' }]);
+
+  // 相手が直す → サーバーへ送られ、オーナーの曲にも入る
+  await tapCell(other, 1, 0, 4);
+  await pressFret(other, '7');
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 10_000 }).toBe(2);
+  await syncNow(page);
+  await expect.poll(() => fretsIn(page, 1), { timeout: 10_000 }).toEqual([{ cell: 0, string: 4, text: '7' }]);
+
+  // オーナーが直す → 相手の曲にも入る（相手の変更は残ったまま）
+  await openPadAndInput(page, 2, '5');
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 10_000 }).toBe(3);
+  await syncNow(other);
+  await expect.poll(() => fretsIn(other, 2), { timeout: 10_000 }).toEqual([{ cell: 0, string: 5, text: '5' }]);
+  expect(await fretsIn(other, 1)).toEqual([{ cell: 0, string: 4, text: '7' }]);
+
+  // 閲覧のみに切り替える → 相手は見るだけになる
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有（連動共有中）' }).click();
+  await sheet.getByRole('button', { name: '閲覧のみ' }).click();
+  await expect.poll(() => store.get(shareId)!.access).toBe('view');
+  await page.keyboard.press('Escape');
+  await syncNow(other);
+  await expect(other.locator('.header-title-sub')).toContainText('閲覧のみ', { timeout: 10_000 });
+  await expect(other.locator('.pad')).toHaveCount(0);
+  await expect(other.locator('.bar-menu')).toHaveCount(0);
+
+  // オーナーが連動共有をやめる → 相手の曲は残り、ふつうの曲になる
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有（連動共有中）' }).click();
+  page.once('dialog', (d) => void d.accept());
+  await sheet.getByRole('button', { name: '連動共有をやめる' }).click();
+  await expect(sheet.getByRole('button', { name: '連動リンクを作る' })).toBeVisible();
+  expect(store.has(shareId)).toBe(false);
+  await syncNow(other);
+  await expect(other.locator('.header-title-sub')).not.toContainText('閲覧のみ', { timeout: 10_000 });
+  await expect(other.locator('.pad-collapsed, .pad')).not.toHaveCount(0);
+  expect(await fretsIn(other, 2)).toEqual([{ cell: 0, string: 5, text: '5' }]);
+  await other.context().close();
+});
+
+test('連動共有: 以前の版に戻せる', async ({ page }) => {
+  const store = new Map<string, StoredLive>();
+  await fakeLiveApi(page, store);
+  await openApp(page);
+  await createSongViaUI(page, { title: '戻す曲' });
+  await tapCell(page, 0, 0, 5);
+  await pressFret(page, '3');
+  await waitSaved(page);
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有する' }).click();
+  const sheet = page.getByRole('dialog', { name: '共有' });
+  await sheet.getByRole('button', { name: '連動リンクを作る' }).click();
+  await expect(sheet.getByRole('textbox', { name: '共有リンク' })).toBeVisible();
+  const [shareId] = [...store.keys()];
+  await page.keyboard.press('Escape');
+
+  await tapCell(page, 0, 0, 5);
+  await pressFret(page, '9');
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 10_000 }).toBe(2);
+  expect(await fretsIn(page, 0)).toEqual([{ cell: 0, string: 5, text: '9' }]);
+
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有（連動共有中）' }).click();
+  await sheet.getByRole('button', { name: '以前の版に戻す' }).click();
+  page.once('dialog', (d) => void d.accept());
+  await sheet.locator('.history-item').first().click();
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 10_000 }).toBe(3);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => fretsIn(page, 0)).toEqual([{ cell: 0, string: 5, text: '3' }]);
+});
+
+/** パッドを開いて、小節 mi の最初のマス（6弦）に入れる */
+async function openPadAndInput(page: Page, mi: number, fret: string): Promise<void> {
+  await tapCell(page, mi, 0, 5);
+  await pressFret(page, fret);
+}

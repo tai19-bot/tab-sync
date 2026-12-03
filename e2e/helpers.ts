@@ -345,3 +345,88 @@ export async function fakeShareApi(page: Page, store: Map<string, StoredShare>) 
     return json(405, { error: 'method' });
   });
 }
+
+// ---------------------------------------------------------------- 連動共有 API（/api/live）の偽物
+
+export interface StoredLive {
+  song: unknown;
+  version: number;
+  access: 'view' | 'edit';
+  ownerToken: string;
+  updatedAt: number;
+  history: { version: number; savedAt: number; by: 'owner' | 'editor'; song: unknown }[];
+}
+
+let liveSeq = 0;
+
+/**
+ * /api/live の偽物（版の番号・権限・合言葉・以前の版・先に更新されたときの 409 を本物と同じ形で返す）。
+ * 同じ store を複数の端末（ブラウザのコンテキスト）に渡すと、サーバーを共有している状態になる。
+ */
+export async function fakeLiveApi(target: Page | BrowserContext, store: Map<string, StoredLive>) {
+  await target.route('**/api/live**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const m = /^\/api\/live(?:\/([A-Za-z0-9]+))?(\/history(?:\/(\d+))?)?$/.exec(url.pathname);
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (!m) return json(404, { error: 'not found' });
+    const [, id, history, hv] = m;
+    const auth = req.headers()['authorization'];
+
+    if (req.method() === 'POST' && !id) {
+      const body = req.postDataJSON();
+      const newId = `live${Date.now().toString(36)}${(liveSeq++).toString(36)}`;
+      const rec: StoredLive = { song: body.song, version: 1, access: body.access, ownerToken: `own-${newId}`, updatedAt: Date.now(), history: [] };
+      store.set(newId, rec);
+      return json(201, { id: newId, ownerToken: rec.ownerToken, url: `${url.origin}/l/${newId}`, version: 1, access: rec.access, updatedAt: rec.updatedAt });
+    }
+    const rec = id ? store.get(id) : undefined;
+    if (!id || !rec) return json(404, { error: '共有された曲が見つかりません（共有が止められたか、リンクが違います）。' });
+    const isOwner = auth === `Bearer ${rec.ownerToken}`;
+    const state = (withSong: boolean) => ({
+      id,
+      version: rec.version,
+      access: rec.access,
+      updatedAt: rec.updatedAt,
+      ...(withSong ? { song: rec.song } : {}),
+    });
+
+    if (history) {
+      if (!isOwner) return json(auth ? 403 : 401, { error: 'オーナーだけができます' });
+      if (hv === undefined) return json(200, { items: rec.history.map(({ version, savedAt, by }) => ({ version, savedAt, by })) });
+      const h = rec.history.find((x) => x.version === Number(hv));
+      return h ? json(200, h) : json(404, { error: 'ありません' });
+    }
+    if (req.method() === 'GET') {
+      const since = url.searchParams.get('since');
+      return json(200, state(since === null || Number(since) !== rec.version));
+    }
+    if (req.method() === 'PUT') {
+      if (auth && !isOwner) return json(403, { error: '合言葉が違います' });
+      if (!isOwner && rec.access !== 'edit') return json(403, { error: 'この共有は閲覧のみです。編集はできません。' });
+      const body = req.postDataJSON();
+      if (body.baseVersion !== rec.version) return json(409, { error: 'ほかの人が先に更新しました。', ...state(true) });
+      rec.history.unshift({ version: rec.version, savedAt: rec.updatedAt, by: isOwner ? 'owner' : 'editor', song: rec.song });
+      rec.song = body.song;
+      rec.version += 1;
+      rec.updatedAt = Date.now();
+      return json(200, state(false));
+    }
+    if (!isOwner) return json(auth ? 403 : 401, { error: 'オーナーだけができます' });
+    if (req.method() === 'PATCH') {
+      rec.access = req.postDataJSON().access;
+      return json(200, state(false));
+    }
+    if (req.method() === 'DELETE') {
+      store.delete(id);
+      return route.fulfill({ status: 204 });
+    }
+    return json(405, { error: 'method' });
+  });
+}
+
+/** 連動共有の同期をすぐ行わせる（「電波が戻った」合図。ふだんは10秒ごと） */
+export async function syncNow(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+}

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { loadLive, useLive } from './share/live';
 import { loadShares } from './share/shares';
 import { loadClipboard } from './state/editor';
 import { loadLibrary, useLibrary } from './state/library';
@@ -17,19 +18,21 @@ export function App() {
   const libLoaded = useLibrary((s) => s.loaded);
   const loadError = useLibrary((s) => s.loadError);
   const settingsLoaded = useSettings((s) => s.loaded);
+  const liveLoaded = useLive((s) => s.loaded);
 
   useEffect(() => {
     void loadLibrary();
     void loadSettings().catch(() => useSettings.setState({ loaded: true }));
     void loadClipboard();
     void loadShares();
+    void loadLive();
     void requestPersistentStorage();
   }, []);
 
   let body;
-  if (route.name === 'shared' && settingsLoaded && (libLoaded || loadError)) {
+  if ((route.name === 'shared' || route.name === 'live') && settingsLoaded && liveLoaded && (libLoaded || loadError)) {
     // 共有リンクは、端末内の保存領域が使えなくても見られるようにする（追加だけができない）
-    body = <SharedSongPage key={route.id} shareId={route.id} />;
+    body = <SharedSongPage key={route.name + route.id} kind={route.name === 'live' ? 'live' : 'snapshot'} shareId={route.id} />;
   } else if (loadError) {
     body = (
       <div className="splash">
@@ -37,7 +40,7 @@ export function App() {
         <p>プライベートブラウズでは保存できません。通常のタブかホーム画面のアプリで開いてください。</p>
       </div>
     );
-  } else if (!libLoaded || !settingsLoaded) {
+  } else if (!libLoaded || !settingsLoaded || !liveLoaded) {
     body = <div className="splash">読み込み中…</div>;
   } else if (route.name === 'song') {
     body = <SongPage key={route.id} id={route.id} />;

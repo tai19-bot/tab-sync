@@ -42,12 +42,13 @@ src/
     migrate.ts     保存形式の版と、古いデータの変換
     validate.ts    JSON 読み込みの検証（zod/mini）と正規化
     youtube.ts     YouTube URL → 動画ID
+    merge.ts       連動共有で同時に直したときの3者マージ（小節ごと）
   audio/     合成音（Karplus-Strong 法のギター音・ミュート音・メトロノーム）
   playback/  TAB の再生（timeline.ts = 時間割り、player.ts = 先読みスケジューラ）、再生位置・A–B
   sync/      YouTube の時刻 ⇔ 小節（syncMap.ts）、動画の時計の補間（videoClock.ts）
   youtube/   YouTube IFrame Player の読み込みと操作
   storage/   IndexedDB・JSON 書き出し・端末の保存状態
-  share/     リンクで共有（api.ts = /api/shares との通信、shares.ts = 共有した曲の記録と合言葉）
+  share/     共有（api.ts = サーバーとの通信、shares.ts = 固定リンクの記録、live.ts = 連動共有の同期）
   state/     Zustand ストア（編集・履歴・自動保存、曲一覧、設定とパレット）
   ui/        画面とコンポーネント
     layout.ts        TAB の並べ方の計算（折り返し・横に流す・詰めた表示）
@@ -56,7 +57,8 @@ src/
     useSongPlayback.ts 曲を表示している間の再生まわりの準備（曲の画面・共有の画面で共通）
     SharedSongPage.tsx 共有リンク（/s/<id>）で開いた曲（見るだけ・自分のアプリに追加）
 worker/      Cloudflare Worker（/api/shares だけを扱う。それ以外は dist/ の静的ファイル）
-  share.ts       共有 API 本体（KV に保存・合言葉はハッシュで保存・回数制限・Origin 確認）
+  share.ts       固定リンクの API（KV に保存・合言葉はハッシュで保存・回数制限・Origin 確認）
+  live.ts など   連動共有の API（共有ごとに Durable Object。版の番号・権限・以前の版）
 e2e/         画面の自動テスト（Playwright。共有 API はテスト内の偽物に置き換える）
 ```
 
@@ -70,5 +72,7 @@ e2e/         画面の自動テスト（Playwright。共有 API はテスト内�
 - [x] TAB を横に流す表示、スマホ横向きの画面、再生中のシンプル表示・詰めた表示
 - [x] 開発の土台: Git、画面の自動テスト、保存形式の変換の仕組み、軽量化
 - [x] PWA: オフライン起動・更新のお知らせ・保存の状態の表示
-- [x] リンクで共有（アプリが無くても見られる・自分のアプリに追加して編集・更新と停止）
+- [x] リンクで共有（アプリが無くても見られる・自分のアプリに追加して編集）
+  - 連動リンク（/l/）: オーナーが直すと相手にも反映。リンクを知っている人の権限を「閲覧のみ／編集もできる」で切り替え。以前の版に戻せる
+  - 固定リンク（/s/）: 完成版の共有。作った時点の内容で固定
 - [ ] 表示モード（五線譜、alphaTab）※保留

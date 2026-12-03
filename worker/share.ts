@@ -34,12 +34,6 @@ export interface ApiEnv {
   SHARE_LIMITER?: ShareLimiter;
 }
 
-/** wrangler.jsonc で設定しているバインディング（assets.binding / kv_namespaces / ratelimits） */
-export interface Env extends ApiEnv {
-  /** 静的ファイル（dist/）の配信 */
-  ASSETS: { fetch(request: Request): Promise<Response> };
-}
-
 /** KV に保存する1件分 */
 export interface ShareRecord {
   song: Song;
@@ -61,7 +55,7 @@ const ID_PATTERN = /^[0-9A-Za-z]{12}$/;
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 /** id がたまたま既存と重なったときに作り直す回数 */
-const MAX_ID_ATTEMPTS = 5;
+export const MAX_ID_ATTEMPTS = 5;
 
 const SHARE_PATH = /^\/api\/shares\/([^/]+)$/;
 
@@ -84,7 +78,7 @@ export function errorResponse(status: number, message: string, headers: Record<s
   return json(status, { error: message }, headers);
 }
 
-function noContent(): Response {
+export function noContent(): Response {
   return new Response(null, { status: 204, headers: BASE_HEADERS });
 }
 
@@ -102,6 +96,9 @@ export class HttpError extends Error {
 export const shareKey = (id: string): string => `share:${id}`;
 
 export const isShareId = (id: string): boolean => ID_PATTERN.test(id);
+
+/** generateToken で作った形（16進64文字）か */
+export const isToken = (token: string): boolean => TOKEN_PATTERN.test(token);
 
 /** 12文字の base62。偏りが出ないよう 248 以上（62 の倍数を超える分）の値は捨てて引き直す */
 export function generateShareId(): string {
@@ -183,17 +180,24 @@ export async function readBodyText(request: Request, limit = MAX_BODY_BYTES): Pr
  * 曲の id は共有の id に置き換える（持ち主の端末内の id を外に出さない）。
  */
 export async function readSongBody(request: Request, shareId: string): Promise<Song> {
-  const text = await readBodyText(request);
-  let body: unknown;
+  return prepareSong(songField(parseJsonBody(await readBodyText(request))), shareId);
+}
+
+/** 本文を JSON として読む（読めなければ 400） */
+export function parseJsonBody(text: string): unknown {
   try {
-    body = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     throw new HttpError(400, 'JSONとして読み込めませんでした。');
   }
+}
+
+/** 本文 { "song": ... } の song（検証前）。無ければ 400 */
+export function songField(body: unknown): unknown {
   if (!body || typeof body !== 'object' || !('song' in body)) {
     throw new HttpError(400, '曲のデータ（song）がありません。');
   }
-  return prepareSong((body as { song: unknown }).song, shareId);
+  return (body as { song: unknown }).song;
 }
 
 /** 曲を検証し、正規化（古い形式の変換を含む）して、id を共有の id にする */
@@ -227,7 +231,7 @@ async function saveRecord(env: ApiEnv, id: string, record: ShareRecord): Promise
   await env.SHARES.put(shareKey(id), JSON.stringify(record));
 }
 
-const notFoundShare = () =>
+export const notFoundShare = (): HttpError =>
   new HttpError(404, '共有された曲が見つかりません（共有が止められたか、リンクが違います）。');
 
 /** 合言葉を確かめて、その共有を返す（401 合言葉なし / 404 共有なし / 403 合言葉違い） */
@@ -239,24 +243,24 @@ async function authorize(request: Request, env: ApiEnv, id: string): Promise<Sha
   const record = await loadRecord(env, id);
   if (!record) throw notFoundShare();
   const hash = await sha256Hex(token);
-  if (!TOKEN_PATTERN.test(token) || !timingSafeEqual(hash, record.tokenHash)) {
+  if (!isToken(token) || !timingSafeEqual(hash, record.tokenHash)) {
     throw new HttpError(403, '共有を変更するための合言葉（トークン）が違います。');
   }
   return record;
 }
 
 /** 書き込み系の回数制限（IP ごと）。バインディングが無ければ何もしない */
-async function enforceRateLimit(request: Request, env: ApiEnv): Promise<void> {
-  if (!env.SHARE_LIMITER) return;
+export async function enforceRateLimit(request: Request, limiter: ShareLimiter | undefined): Promise<void> {
+  if (!limiter) return;
   const key = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  const { success } = await env.SHARE_LIMITER.limit({ key });
+  const { success } = await limiter.limit({ key });
   if (!success) {
     throw new HttpError(429, '短い時間に操作が続いたため、少し待ってからもう一度試してください。', { 'Retry-After': '60' });
   }
 }
 
 /** GET 以外は、別のサイト（Origin が違う）からのリクエストを断る */
-function enforceSameOrigin(request: Request, url: URL): void {
+export function enforceSameOrigin(request: Request, url: URL): void {
   const origin = request.headers.get('Origin');
   if (origin !== null && origin !== url.origin) {
     throw new HttpError(403, '別のサイトからのリクエストは受け付けません。');
@@ -310,7 +314,7 @@ async function deleteShare(request: Request, env: ApiEnv, id: string): Promise<R
   return noContent();
 }
 
-function methodNotAllowed(allow: string): HttpError {
+export function methodNotAllowed(allow: string): HttpError {
   return new HttpError(405, 'この操作（メソッド）には対応していません。', { Allow: allow });
 }
 
@@ -322,7 +326,7 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
     if (url.pathname === '/api/shares') {
       if (method !== 'POST') throw methodNotAllowed('POST');
       enforceSameOrigin(request, url);
-      await enforceRateLimit(request, env);
+      await enforceRateLimit(request, env.SHARE_LIMITER);
       return await createShare(request, env, url);
     }
     const m = SHARE_PATH.exec(url.pathname);
@@ -331,7 +335,7 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
       if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') throw methodNotAllowed('GET, PUT, DELETE');
       if (method !== 'GET') {
         enforceSameOrigin(request, url);
-        await enforceRateLimit(request, env);
+        await enforceRateLimit(request, env.SHARE_LIMITER);
       }
       if (!isShareId(id)) throw notFoundShare();
       if (method === 'GET') return await getShare(env, id);

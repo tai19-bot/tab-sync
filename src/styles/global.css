@@ -2367,3 +2367,87 @@ input.is-invalid {
   font-weight: 600;
   vertical-align: 2px;
 }
+
+/* 共有シート: 連動して共有 / 固定して共有 の2つの区切り */
+.share-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.share-section + .share-section {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.share-section h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.share-section .field {
+  margin: 0;
+}
+
+.share-status {
+  color: var(--fg2);
+  font-size: 13px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--btn);
+  color: var(--fg);
+  font-size: 15px;
+  text-align: left;
+}
+
+.history-item small {
+  color: var(--fg2);
+}
+
+.history-item:active {
+  background: var(--btn-active);
+}
+
+.snapshot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.snapshot-date {
+  font-size: 14px;
+}
+
+.snapshot-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.snapshot-actions .btn {
+  flex: 1;
+  min-height: 40px;
+}
+
+/* 連動共有の曲の、ヘッダーの同期の状態 */
+.live-offline,
+.live-error {
+  color: var(--danger);
+  font-weight: 700;
+}

@@ -17,6 +17,7 @@ import {
   useEditor,
 } from '../state/editor';
 import { useLibrary } from '../state/library';
+import { canEdit, useLive, useLiveSync, type SyncStatus } from '../share/live';
 import { useShares } from '../share/shares';
 import { ChordPad } from './ChordPad';
 import { cls, Sheet } from './common';
@@ -36,6 +37,14 @@ import { useTabFollow } from './useTabFollow';
 import { VideoPanel } from './VideoPanel';
 
 const SAVE_LABEL = { saved: '保存済み', pending: '編集中', saving: '保存中…', error: '保存失敗' } as const;
+/** 連動共有の曲は、保存の代わりに同期の状態を出す */
+const LIVE_LABEL: Record<SyncStatus, string> = {
+  synced: '同期済み',
+  syncing: '同期中…',
+  pending: '送信待ち',
+  offline: 'オフライン',
+  error: '未送信',
+};
 
 export function SongPage({ id }: { id: string }) {
   const stored = useLibrary((s) => s.songs[id]);
@@ -51,6 +60,9 @@ export function SongPage({ id }: { id: string }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const sharing = useShares((st) => !!st.bySong[id]);
+  const link = useLive((st) => st.links[id]);
+  const liveStatus = useLive((st) => st.status[id] ?? 'synced');
+  const readOnly = useEditor((s) => s.readOnly);
   const loopOpen = useTransport((s) => s.loopOpen);
   const { landscape, horizontal, mini, compactPad, focus, dense } = useSongLayout(!!song?.youtube, padMode, selection);
   const follow = useTabFollow({ cursor, chordTarget, padMode, horizontal });
@@ -59,10 +71,15 @@ export function SongPage({ id }: { id: string }) {
   // 保存済みデータとエディタの曲が同一オブジェクトなら、前回の履歴・カーソルのまま再開する。
   useEffect(() => {
     const saved = useLibrary.getState().songs[id];
-    if (saved && useEditor.getState().song !== saved) openSong(saved);
+    if (saved && useEditor.getState().song !== saved) {
+      // 閲覧のみの連動共有の曲は、見るだけで開く
+      const l = useLive.getState().links[id];
+      openSong(saved, { readOnly: !!l && !canEdit(l) });
+    }
   }, [id]);
 
   useSongPlayback(song);
+  useLiveSync(id);
 
   if (!stored) {
     return (
@@ -108,10 +125,17 @@ export function SongPage({ id }: { id: string }) {
         <button className="icon-btn" onClick={() => navigate({ name: 'list' })} aria-label="曲一覧へ">
           ←
         </button>
-        <button className="header-title" onClick={() => setInfoOpen(true)}>
+        <button className="header-title" onClick={() => !readOnly && setInfoOpen(true)}>
           <span className="header-title-main">{songDisplayTitle(song)}</span>
           <span className="header-title-sub">
-            <span className={`save-${saveState}`}>{SAVE_LABEL[saveState]}</span>・{song.timeSig}・BPM {song.bpm}
+            {link && saveState !== 'error' ? (
+              <span className={`live-${liveStatus}`}>
+                {readOnly ? '閲覧のみ・' : ''}
+                {LIVE_LABEL[liveStatus]}
+              </span>
+            ) : (
+              <span className={`save-${saveState}`}>{SAVE_LABEL[saveState]}</span>
+            )}・{song.timeSig}・BPM {song.bpm}
             {hasTempoChanges(song) ? '〜（変化あり）' : ''}
           </span>
         </button>
@@ -145,12 +169,12 @@ export function SongPage({ id }: { id: string }) {
         onWheel={follow.onWheel}
       >
         <TabView
-          onMeasureMenu={setMenuMi}
+          onMeasureMenu={readOnly ? undefined : setMenuMi}
           horizontal={horizontal}
           dense={dense}
-          trailing={horizontal && !focus ? addBar : undefined}
+          trailing={horizontal && !focus && !readOnly ? addBar : undefined}
         />
-        {!horizontal && !focus && addBar}
+        {!horizontal && !focus && !readOnly && addBar}
       </main>
 
       {selection ? (
@@ -198,7 +222,11 @@ export function SongPage({ id }: { id: string }) {
         <ChordPad compact={compactPad} />
       ) : padMode === 'sync' && song.youtube ? (
         <SyncPanel compact={compactPad} />
-      ) : focus ? null : (
+      ) : focus || (readOnly && landscape) ? null : readOnly ? (
+        <div className="shared-bar">
+          <p>閲覧のみで共有されている曲です。オーナーが直すと自動で反映されます。</p>
+        </div>
+      ) : (
         <div className="pad pad-collapsed">
           <button className="btn block" onClick={() => setPadMode('fret')}>
             入力パッドを開く
@@ -210,21 +238,29 @@ export function SongPage({ id }: { id: string }) {
       <SongInfoSheet open={infoOpen} onClose={() => setInfoOpen(false)} song={song} />
       <Sheet open={songMenu} title={songDisplayTitle(song)} onClose={() => setSongMenu(false)}>
         <div className="menu-list">
-          <button
-            onClick={() => {
-              setSongMenu(false);
-              setInfoOpen(true);
-            }}
-          >
-            曲の情報（曲名・BPM・拍子・YouTube）
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => {
+                setSongMenu(false);
+                setInfoOpen(true);
+              }}
+            >
+              曲の情報（曲名・BPM・拍子・YouTube）
+            </button>
+          )}
           <button
             onClick={() => {
               setSongMenu(false);
               setShareOpen(true);
             }}
           >
-            {sharing ? 'リンクで共有（共有中）' : 'リンクで共有する'}
+            {link
+              ? link.role === 'owner'
+                ? '共有（連動共有中）'
+                : '共有（共有された曲）'
+              : sharing
+                ? '共有（固定リンクあり）'
+                : '共有する'}
           </button>
           <button onClick={() => void exportSongs([song], false)}>この曲をJSONで書き出す</button>
           <button

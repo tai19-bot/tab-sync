@@ -1,29 +1,26 @@
 /**
- * この端末で共有した曲の記録（曲ID → 共有リンクと、更新・停止に使う合言葉）。
- * 合言葉はこの端末の中だけに保存する（他の人は共有を更新・停止できない）。
+ * 固定リンク（完成版の共有）: 作った時点の内容で固定され、あとで曲を直してもリンク先・相手の曲は変わらない。
+ * この端末で作った固定リンクの記録（曲ID → リンクと、停止に使う合言葉）。合言葉はこの端末の中だけに保存する。
  */
 import { create } from 'zustand';
 import type { Song } from '../model/types';
 import { showToast } from '../state/toast';
 import { getKV, setKV } from '../storage/db';
-import { createShare, deleteShare, updateShare } from './api';
+import { createShare, deleteShare } from './api';
 
 export interface ShareRecord {
   id: string;
   token: string;
   url: string;
+  /** この時点の内容で固定されている */
   createdAt: number;
-  /** 最後にサーバーへ送った時刻 */
-  sharedAt: number;
-  /** そのときの曲の updatedAt（これより後に編集していれば「未反映の変更あり」） */
-  songUpdatedAt: number;
 }
 
 interface SharesState {
   loaded: boolean;
-  /** 自分が共有した曲（曲ID → 共有の記録） */
-  bySong: Record<string, ShareRecord>;
-  /** 共有リンクから自分のアプリに追加した曲（共有ID → 追加した曲のID） */
+  /** 自分が作った固定リンク（曲ID → 新しい順） */
+  bySong: Record<string, ShareRecord[]>;
+  /** 固定リンクから自分のアプリに追加した曲（共有ID → 追加した曲のID） */
   imported: Record<string, string>;
 }
 
@@ -32,55 +29,59 @@ export const useShares = create<SharesState>(() => ({ loaded: false, bySong: {},
 const KEY = 'shares';
 const IMPORTED_KEY = 'shares-imported';
 
-export async function loadShares(): Promise<void> {
-  const [saved, imported] = await Promise.all([
-    getKV<Record<string, ShareRecord>>(KEY).catch(() => undefined),
-    getKV<Record<string, string>>(IMPORTED_KEY).catch(() => undefined),
-  ]);
-  useShares.setState({ loaded: true, bySong: saved ?? {}, imported: imported ?? {} });
+/** 以前の形（曲ごとに1つ）で保存された記録も読めるようにする */
+function normalize(saved: Record<string, ShareRecord | ShareRecord[]> | undefined): Record<string, ShareRecord[]> {
+  const out: Record<string, ShareRecord[]> = {};
+  for (const [songId, v] of Object.entries(saved ?? {})) {
+    const list = (Array.isArray(v) ? v : [v]).map(({ id, token, url, createdAt }) => ({ id, token, url, createdAt }));
+    if (list.length) out[songId] = list;
+  }
+  return out;
 }
 
-/** 共有リンクから追加した曲を覚えておく（同じリンクをもう一度開いたときに「追加済み」と分かるように） */
+export async function loadShares(): Promise<void> {
+  const [saved, imported] = await Promise.all([
+    getKV<Record<string, ShareRecord | ShareRecord[]>>(KEY).catch(() => undefined),
+    getKV<Record<string, string>>(IMPORTED_KEY).catch(() => undefined),
+  ]);
+  useShares.setState({ loaded: true, bySong: normalize(saved), imported: imported ?? {} });
+}
+
+/** 固定リンクから追加した曲を覚えておく（同じリンクをもう一度開いたときに「追加済み」と分かるように） */
 export function rememberImport(shareId: string, songId: string): void {
   const imported = { ...useShares.getState().imported, [shareId]: songId };
   useShares.setState({ imported });
   setKV(IMPORTED_KEY, imported).catch(() => {});
 }
 
-function persist(bySong: Record<string, ShareRecord>): void {
+function persist(bySong: Record<string, ShareRecord[]>): void {
   useShares.setState({ bySong });
   setKV(KEY, bySong).catch(() => showToast('共有の記録を保存できませんでした'));
 }
 
-/** 共有リンクを作る（すでに共有中なら、その内容を最新にする） */
-export async function shareSong(song: Song): Promise<ShareRecord> {
-  const current = useShares.getState().bySong[song.id];
-  const now = Date.now();
-  if (current) {
-    await updateShare(current.id, current.token, song);
-    const rec = { ...current, sharedAt: now, songUpdatedAt: song.updatedAt };
-    persist({ ...useShares.getState().bySong, [song.id]: rec });
-    return rec;
-  }
+/** 今の内容で固定リンクを作る（あとで曲を直しても、リンク先は変わらない） */
+export async function createSnapshot(song: Song): Promise<ShareRecord> {
   const created = await createShare(song);
-  const rec: ShareRecord = {
-    id: created.id,
-    token: created.token,
-    url: created.url,
-    createdAt: now,
-    sharedAt: now,
-    songUpdatedAt: song.updatedAt,
-  };
-  persist({ ...useShares.getState().bySong, [song.id]: rec });
+  const rec: ShareRecord = { id: created.id, token: created.token, url: created.url, createdAt: Date.now() };
+  const cur = useShares.getState().bySong;
+  persist({ ...cur, [song.id]: [rec, ...(cur[song.id] ?? [])] });
   return rec;
 }
 
-/** 共有をやめる（リンクを開いても見られなくなる） */
-export async function stopSharing(songId: string): Promise<void> {
-  const current = useShares.getState().bySong[songId];
-  if (!current) return;
-  await deleteShare(current.id, current.token);
-  const next = { ...useShares.getState().bySong };
-  delete next[songId];
+/** 固定リンクを止める（リンクを開いても見られなくなる） */
+export async function stopSnapshot(songId: string, shareId: string): Promise<void> {
+  const rec = useShares.getState().bySong[songId]?.find((r) => r.id === shareId);
+  if (!rec) return;
+  await deleteShare(rec.id, rec.token);
+  const cur = useShares.getState().bySong;
+  const rest = (cur[songId] ?? []).filter((r) => r.id !== shareId);
+  const next = { ...cur };
+  if (rest.length) next[songId] = rest;
+  else delete next[songId];
   persist(next);
+}
+
+/** この曲の固定リンクをすべて止める（曲を削除するとき） */
+export async function stopAllSnapshots(songId: string): Promise<void> {
+  for (const r of [...(useShares.getState().bySong[songId] ?? [])]) await stopSnapshot(songId, r.id);
 }

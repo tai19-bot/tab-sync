@@ -6,18 +6,17 @@ import { parseRoute } from '../ui/router';
 import { parseShareLink } from './api';
 
 describe('parseShareLink', () => {
-  it('共有リンクから id を取り出す', () => {
-    expect(parseShareLink('https://tab-sync.tai-apps.workers.dev/s/AbC123xyz789')).toBe('AbC123xyz789');
-    expect(parseShareLink('  https://x.dev/s/AbC123xyz789/  ')).toBe('AbC123xyz789');
-    expect(parseShareLink('https://x.dev/s/AbC123xyz789?from=line#top')).toBe('AbC123xyz789');
-    expect(parseShareLink('「曲」のTAB譜 https://x.dev/s/AbC123xyz789')).toBe('AbC123xyz789');
-  });
-  it('id だけでもよい', () => {
-    expect(parseShareLink('AbC123xyz789')).toBe('AbC123xyz789');
+  it('固定リンク（/s/）と連動リンク（/l/）から種類と id を取り出す', () => {
+    expect(parseShareLink('https://tab-sync.tai-apps.workers.dev/s/AbC123xyz789')).toEqual({ kind: 'snapshot', id: 'AbC123xyz789' });
+    expect(parseShareLink('https://tab-sync.tai-apps.workers.dev/l/AbC123xyz789')).toEqual({ kind: 'live', id: 'AbC123xyz789' });
+    expect(parseShareLink('  https://x.dev/s/AbC123xyz789/  ')?.id).toBe('AbC123xyz789');
+    expect(parseShareLink('https://x.dev/l/AbC123xyz789?from=line#top')).toEqual({ kind: 'live', id: 'AbC123xyz789' });
+    expect(parseShareLink('「曲」のTAB譜 https://x.dev/s/AbC123xyz789')?.id).toBe('AbC123xyz789');
   });
   it('共有リンクでないものは null', () => {
     expect(parseShareLink('')).toBeNull();
     expect(parseShareLink('こんにちは')).toBeNull();
+    expect(parseShareLink('AbC123xyz789')).toBeNull();
     expect(parseShareLink('https://x.dev/song/AbC123xyz789')).toBeNull();
     expect(parseShareLink('https://x.dev/s/ab')).toBeNull();
     expect(parseShareLink('https://x.dev/s/abc-def-ghi')).toBeNull();
@@ -25,8 +24,9 @@ describe('parseShareLink', () => {
 });
 
 describe('parseRoute', () => {
-  it('/s/<id> は共有の画面', () => {
+  it('/s/<id> は固定リンク、/l/<id> は連動リンクの画面', () => {
     expect(parseRoute('/s/AbC123', '')).toEqual({ name: 'shared', id: 'AbC123' });
+    expect(parseRoute('/l/AbC123', '')).toEqual({ name: 'live', id: 'AbC123' });
     expect(parseRoute('/s/AbC123/', '#/song/x')).toEqual({ name: 'shared', id: 'AbC123' });
   });
   it('# の画面は今まで通り', () => {

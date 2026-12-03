@@ -472,6 +472,15 @@ describe('Worker の入口', () => {
     const seen: string[] = [];
     const env = {
       ...makeEnv(),
+      // 連動共有（/api/live、Durable Object）はここでは使わない（worker/live.test.ts で確かめる）
+      LIVE: {
+        idFromName: () => {
+          throw new Error('unused');
+        },
+        get: () => {
+          throw new Error('unused');
+        },
+      },
       ASSETS: {
         fetch: async (r: Request) => {
           seen.push(new URL(r.url).pathname);

@@ -79,8 +79,10 @@ interface EditorState {
   selection: Selection | null;
   clipboard: Clip | null;
   saveState: SaveState;
-  /** 共有リンクで見ている曲（編集・保存しない） */
+  /** 共有リンクで見ている曲・閲覧のみの連動曲（編集・保存しない） */
   readOnly: boolean;
+  /** この端末での編集（入力・元に戻す・やり直す）のたびに増える。連動共有の送信のきっかけ */
+  editSeq: number;
 }
 
 const HISTORY_LIMIT = 200;
@@ -100,6 +102,7 @@ export const useEditor = create<EditorState>(() => ({
   clipboard: null,
   saveState: 'saved',
   readOnly: false,
+  editSeq: 0,
 }));
 
 const get = useEditor.getState;
@@ -158,6 +161,30 @@ export function openSong(song: Song, { readOnly = false }: { readOnly?: boolean 
 }
 
 /**
+ * 連動共有で、ほかの人の変更（またはまとめた結果）を開いている曲に入れる。
+ * 端末への保存は呼び出し側が済ませている。元に戻す履歴は、相手の変更と混ざらないよう消す。
+ */
+export function replaceSongFromRemote(song: Song): void {
+  const cur = get();
+  if (!cur.song || cur.song.id !== song.id) return;
+  clearTimeout(saveTimer);
+  set({
+    song,
+    cursor: clampCursor(song, cur.cursor),
+    past: [],
+    future: [],
+    selection: null,
+    saveState: 'saved',
+  });
+}
+
+/** 連動共有の権限が変わったとき（閲覧のみ ⇔ 編集できる） */
+export function setReadOnly(readOnly: boolean): void {
+  if (get().readOnly === readOnly) return;
+  set(readOnly ? { readOnly, padMode: 'hidden', selection: null, chordTarget: null } : { readOnly });
+}
+
+/**
  * 曲画面を離れるときに呼ぶ。保存だけ確定させ、編集状態（履歴・カーソル）は残す。
  * 同じ曲に戻ったときは、保存済みデータと同一オブジェクトなら履歴ごと再開できる。
  */
@@ -190,6 +217,7 @@ function commit(change: Change): void {
     cursor: nextCursor,
     past: [...past, { song, cursor }].slice(-HISTORY_LIMIT),
     future: [],
+    editSeq: get().editSeq + 1,
   });
   scheduleSave();
 }
@@ -204,6 +232,7 @@ export function undo(): void {
     past: past.slice(0, -1),
     future: [...future, { song, cursor }],
     selection: null,
+    editSeq: get().editSeq + 1,
   });
   scheduleSave();
 }
@@ -218,6 +247,7 @@ export function redo(): void {
     past: [...past, { song, cursor }],
     future: future.slice(0, -1),
     selection: null,
+    editSeq: get().editSeq + 1,
   });
   scheduleSave();
 }
