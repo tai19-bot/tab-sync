@@ -1,0 +1,47 @@
+import { useEffect } from 'react';
+import { loadClipboard } from './state/editor';
+import { loadLibrary, useLibrary } from './state/library';
+import { loadSettings, useSettings } from './state/settings';
+import { requestPersistentStorage } from './storage/db';
+import { Toast } from './ui/common';
+import { ErrorBoundary } from './ui/ErrorBoundary';
+import { useRoute } from './ui/router';
+import { SongListPage } from './ui/SongListPage';
+import { SongPage } from './ui/SongPage';
+
+export function App() {
+  const route = useRoute();
+  const libLoaded = useLibrary((s) => s.loaded);
+  const loadError = useLibrary((s) => s.loadError);
+  const settingsLoaded = useSettings((s) => s.loaded);
+
+  useEffect(() => {
+    void loadLibrary();
+    void loadSettings().catch(() => useSettings.setState({ loaded: true }));
+    void loadClipboard();
+    void requestPersistentStorage();
+  }, []);
+
+  let body;
+  if (loadError) {
+    body = (
+      <div className="splash">
+        <p>{loadError}</p>
+        <p>プライベートブラウズでは保存できません。通常のタブかホーム画面のアプリで開いてください。</p>
+      </div>
+    );
+  } else if (!libLoaded || !settingsLoaded) {
+    body = <div className="splash">読み込み中…</div>;
+  } else if (route.name === 'song') {
+    body = <SongPage key={route.id} id={route.id} />;
+  } else {
+    body = <SongListPage />;
+  }
+
+  return (
+    <>
+      <ErrorBoundary>{body}</ErrorBoundary>
+      <Toast />
+    </>
+  );
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // この名前が本番URL（tab-sync.<サブドメイン>.workers.dev）になる。
+  // 端末内データはURL単位で保存されるため、運用開始後は変更しないこと。
+  "name": "tab-sync",
+  "compatibility_date": "2026-11-01",
+  // Workerスクリプトなし。dist/ の静的ファイルだけを配信する
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

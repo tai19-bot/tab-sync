@@ -1,0 +1,2142 @@
+:root {
+  --bg: #ffffff;
+  --bg2: #f2f2f7;
+  --fg: #1c1c1e;
+  --fg2: #6e6e73;
+  --line: #b4b4bb;
+  --line-strong: #3a3a3c;
+  --accent: #0a84ff;
+  --accent-weak: rgba(10, 132, 255, 0.13);
+  --danger: #ff3b30;
+  --pad-bg: #e4e4ea;
+  --btn: #ffffff;
+  --btn-active: #c7c7cc;
+  --section: #ff9f0a;
+  --chord: #0a64c8;
+  --sel: rgba(255, 159, 10, 0.16);
+  --seg-bg: var(--bg);
+  --band-bg: #f1f2f6;
+  --slot-bg: #f7f8fb;
+  --play: rgba(10, 132, 255, 0.2);
+  --notice-bg: #fff4e0;
+  --notice-fg: #7a4b00;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --bg2: #1f1f22;
+    --fg: #f2f2f7;
+    --fg2: #9a9aa1;
+    --line: #55555c;
+    --line-strong: #d1d1d6;
+    --pad-bg: #1c1c1f;
+    --btn: #2e2e32;
+    --btn-active: #4a4a50;
+    --chord: #6cb8ff;
+    --band-bg: #19191d;
+    --slot-bg: #18181b;
+    --play: rgba(10, 132, 255, 0.28);
+    --notice-bg: #3a2a0c;
+    --notice-fg: #ffd28a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  /* ダブルタップでの拡大を止める（素早い連続タップが拡大操作に取られて、押したことにならない問題の対策） */
+  touch-action: manipulation;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Helvetica Neue',
+    system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+#root {
+  height: 100vh;
+  height: 100dvh;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+input {
+  font: inherit;
+}
+
+.noselect {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* iOS では user-select: none の中の入力欄に文字が打てなくなることがあるため、入力欄だけ戻す */
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ---------- ページの骨組み ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.splash {
+  padding: calc(48px + env(safe-area-inset-top)) 24px 48px;
+  text-align: center;
+  color: var(--fg2);
+  line-height: 1.7;
+}
+
+.error-detail {
+  max-width: 100%;
+  margin: 12px auto 16px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg2);
+  color: var(--danger);
+  font-size: 12px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/*
+ * ヘッダーは画面の一番上（時計・電池の帯の下まで含めて）から始まる、不透明な固定バーにする。
+ * iOS 26 の Safari は、上端に固定された不透明な要素があるとその色で上端を塗り、
+ * 無いとページの上部をぼかす（曲名がぼやけて見えていた原因）。
+ */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(50px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 4px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.app-title {
+  flex: 1;
+  margin: 0;
+  padding-left: 10px;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.header-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.header-title-main {
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-title-sub {
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+/* 入力パッドのすぐ上の「閉じる」。パッドのボタンとは行を分け、下に 10px 空ける */
+.pad-handle {
+  display: flex;
+  justify-content: center;
+  padding: 0 0 10px;
+}
+
+.pad-handle button {
+  height: 30px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--bg);
+  color: var(--fg2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pad-handle button:active {
+  background: var(--btn-active);
+}
+
+.save-error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.icon-btn {
+  min-width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.icon-btn:active {
+  background: var(--bg2);
+}
+
+.icon-btn.danger {
+  font-size: 18px;
+}
+
+/* ---------- ボタン・フォーム ---------- */
+
+.btn {
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: none;
+  background: var(--bg2);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.btn:active {
+  background: var(--btn-active);
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.block {
+  display: block;
+  width: 100%;
+}
+
+.btn.small {
+  height: 38px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-row .btn {
+  flex: 1;
+}
+
+.field {
+  margin: 14px 0;
+}
+
+.field > label {
+  display: block;
+  font-size: 13px;
+  color: var(--fg2);
+  margin-bottom: 6px;
+}
+
+.field input[type='text'],
+.field input[type='url'],
+.inline-form input,
+.free-row input {
+  width: 100%;
+  height: 44px;
+  font-size: 17px; /* 16px 未満だと iOS がフォーカス時に拡大する */
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  color: var(--fg);
+}
+
+input.is-invalid {
+  border-color: var(--danger) !important;
+}
+
+.field-hint {
+  font-size: 13px;
+  color: var(--fg2);
+  margin: 6px 0;
+  line-height: 1.6;
+}
+
+.field-error {
+  font-size: 13px;
+  color: var(--danger);
+  margin: 6px 0;
+}
+
+.bpm-row {
+  display: flex;
+  gap: 6px;
+}
+
+.bpm-row input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.bpm-row .btn {
+  padding: 0 14px;
+}
+
+.tap-btn {
+  min-width: 88px;
+}
+
+.seg-control {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.seg-control button {
+  flex: 1 1 0;
+  min-width: 52px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 4px 2px;
+}
+
+.seg-control button.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.div-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.div-opt b {
+  font-size: 16px;
+}
+
+.div-opt small {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chip-toggle {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 14px;
+}
+
+.chip-toggle.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.inline-form {
+  display: flex;
+  gap: 6px;
+}
+
+.inline-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-list button {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 8px;
+  border: none;
+  border-bottom: 1px solid var(--bg2);
+  background: none;
+  text-align: left;
+  font-size: 16px;
+}
+
+.menu-list button:active {
+  background: var(--bg2);
+}
+
+.menu-list .danger {
+  color: var(--danger);
+}
+
+/* ---------- シート ---------- */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.38);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 90%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+  animation: sheet-up 0.18s ease-out;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0.4;
+  }
+}
+
+.sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 8px 0 4px;
+  background: var(--bg);
+}
+
+.sheet-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(120px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 100;
+  max-width: 90vw;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(28, 28, 30, 0.92);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+/* ---------- 曲一覧 ---------- */
+
+.list-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 12px calc(100px + env(safe-area-inset-bottom));
+}
+
+.song-card {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: var(--bg2);
+}
+
+.song-card-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.song-title {
+  font-size: 17px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.song-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+.fab {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 10;
+  height: 56px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 28px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--notice-bg);
+  color: var(--notice-fg);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.notice .btn {
+  flex: none;
+}
+
+.empty {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--fg2);
+  line-height: 1.8;
+}
+
+/* ---------- YouTube ---------- */
+
+.video-panel {
+  flex: none;
+  background: #000;
+}
+
+.video-frame {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.video-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* 標準: 16:9（iPad では幅 640px まで） */
+.video-panel.size-normal .video-frame {
+  max-width: 640px;
+  aspect-ratio: 16 / 9;
+  max-height: 36vh;
+}
+
+/* 小: YouTube の規約の最小サイズ（200px）を守る */
+.video-panel.size-compact .video-frame {
+  max-width: 640px;
+  height: 200px;
+}
+
+/* 隠す: 停止中だけ（再生が始まると「小」に戻る） */
+.video-panel.size-hidden .video-frame {
+  height: 0;
+  overflow: hidden;
+}
+
+.video-error {
+  padding: 10px 12px;
+  background: #3a1d1d;
+  color: #ffd7d4;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.video-error p {
+  margin: 0 0 6px;
+}
+
+.video-error a {
+  color: #8cc8ff;
+  font-weight: 700;
+}
+
+/* ---------- 再生バー ---------- */
+
+.src-switch {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  border-radius: 10px;
+  background: var(--bg2);
+  padding: 2px;
+}
+
+.src-switch button {
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg2);
+}
+
+.src-switch button.is-on {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.speed-select {
+  flex: none;
+  height: 40px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tool-btn {
+  flex: none;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tool-btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.tool-btn.is-open {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tool-btn.danger-text {
+  color: var(--danger);
+}
+
+.loop-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 6px;
+  flex-wrap: wrap;
+}
+
+.loop-stepper {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--bg2);
+}
+
+.loop-stepper span {
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg2);
+}
+
+.loop-stepper button {
+  width: 38px;
+  height: 40px;
+  border: none;
+  background: none;
+  font-size: 18px;
+}
+
+.loop-stepper b {
+  min-width: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 48px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  line-height: 1.1;
+}
+
+.pos-bar b {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-bar small {
+  display: block;
+  font-size: 11px;
+  color: inherit !important;
+}
+
+.pos-bar.is-wait {
+  background: var(--bg2);
+  color: var(--fg2);
+}
+
+.video-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--fg2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 再生しながら入力する画面（スマホ縦・動画あり・入力パッドを開いているとき） ---------- */
+
+.top-block {
+  flex: none;
+}
+
+.top-block.is-mini {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.top-block.is-mini .video-panel {
+  flex: none;
+  width: 200px;
+}
+
+/* YouTube の規約の最小サイズ 200×200px */
+.top-block.is-mini .video-panel .video-frame {
+  width: 200px;
+  height: 200px;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+}
+
+.top-block.is-mini .video-panel.size-hidden,
+.top-block.is-mini .video-panel.size-hidden .video-frame {
+  width: 0;
+  height: 0;
+}
+
+.top-block.is-mini .video-error {
+  font-size: 12px;
+}
+
+.transport-wrap.mini {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: none;
+}
+
+.mini-row {
+  display: flex;
+  gap: 5px;
+}
+
+.mini-row .play-btn {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 14px;
+}
+
+.mini-row .speed-select {
+  width: 64px;
+}
+
+.mini-row .tool-btn {
+  min-width: 40px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.src-switch.small button {
+  height: 36px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.now-next.mini {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0;
+}
+
+.now-next.mini .pos-bar {
+  min-width: 52px;
+  min-height: 44px;
+}
+
+.now-next.mini .pos-bar b {
+  font-size: 20px;
+}
+
+.now-next.mini .now b {
+  font-size: 22px;
+}
+
+.now-next.mini .next b {
+  font-size: 15px;
+}
+
+/* 曲名の下の行（BPM など）を省いてヘッダーを低くする */
+.song-page.is-mini .app-header {
+  min-height: calc(42px + env(safe-area-inset-top));
+}
+
+.song-page.is-mini .header-title-sub {
+  display: none;
+}
+
+/* 入力パッドを少しだけ小さく（ボタンの間隔は確保したまま） */
+.pad.is-compact {
+  padding-top: 4px;
+}
+
+.pad.is-compact .pad-handle {
+  padding-bottom: 6px;
+}
+
+.pad.is-compact .pad-handle button {
+  height: 26px;
+}
+
+.pad.is-compact .pad-controls .pad-btn {
+  height: 38px;
+}
+
+.pad.is-compact .palette {
+  height: 38px;
+  margin-top: 6px;
+}
+
+.pad.is-compact .fret-grid {
+  margin-top: 6px;
+  gap: 5px;
+}
+
+.pad.is-compact .fret-btn {
+  height: 36px;
+  font-size: 18px;
+}
+
+.pad.is-compact .recent-chords {
+  height: 34px;
+}
+
+.pad.is-compact .chord-preview-row .pad-btn,
+.pad.is-compact .root-btn,
+.pad.is-compact .acc-row .pad-btn {
+  height: 38px;
+}
+
+.pad.is-compact .chord-preview {
+  font-size: 22px;
+}
+
+.pad.is-compact .q-btn {
+  height: 34px;
+}
+
+.sync-panel.is-compact {
+  max-height: 36vh;
+}
+
+/* ---------- 同期パネル ---------- */
+
+.sync-panel {
+  max-height: 40vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+
+.sync-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sync-mark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mark-btn {
+  flex: 1;
+  min-width: 96px;
+  height: 52px;
+  border: none;
+  border-radius: 12px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.mark-btn:active {
+  filter: brightness(0.85);
+}
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  flex-wrap: wrap;
+}
+
+.sync-label {
+  min-width: 64px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg2);
+}
+
+.sync-value {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-points {
+  margin-top: 8px;
+}
+
+.sync-point {
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--btn);
+}
+
+.sync-point.is-warn {
+  outline: 2px solid var(--danger);
+}
+
+.sync-point-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-point-head span {
+  flex: 1;
+}
+
+.sync-point-head .tool-btn {
+  height: 34px;
+}
+
+.nudges {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.nudges button {
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.transport-wrap {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.play-btn {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.play-btn.is-playing {
+  background: var(--danger);
+}
+
+.tempo {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--bg2);
+}
+
+.tempo button {
+  width: 38px;
+  height: 40px;
+  border: none;
+  background: none;
+  font-size: 20px;
+}
+
+.tempo span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 46px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo small {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--fg2);
+}
+
+.metro-btn {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.metro-btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.now-next {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 8px 8px;
+}
+
+.now-next small {
+  display: block;
+  font-size: 11px;
+  color: var(--fg2);
+}
+
+.now-next .now b {
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--chord);
+  line-height: 1.1;
+}
+
+.now-next .next b {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.now-next .until {
+  display: inline;
+  margin-left: 6px;
+}
+
+.now-next .bar-pos {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--fg2);
+}
+
+/* ---------- TAB 表示 ---------- */
+
+.tab-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 6px 16px;
+}
+
+.tab-view {
+  width: 100%;
+}
+
+.tab-row {
+  display: flex;
+  margin-bottom: 8px;
+}
+
+.row-label {
+  flex: none;
+}
+
+.row-label span {
+  display: block;
+  font-size: 10px;
+  color: var(--fg2);
+  text-align: center;
+}
+
+.seg {
+  position: relative;
+  flex: none;
+  background: var(--seg-bg);
+}
+
+.seg.is-selected {
+  --seg-bg: color-mix(in srgb, var(--bg) 82%, #ff9f0a);
+}
+
+/* 小節番号・セクション・メニューの行。下のコード欄と当たり判定が重ならないよう、下に 4px 空ける */
+.seg-head {
+  height: 30px;
+  /* 左右に余白: 隣の小節の「⋯」と小節番号がくっつかないように */
+  padding: 0 4px 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bar-no {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* テンポ変更の印（この小節から BPM が変わる） */
+.tempo-mark {
+  padding: 1px 6px;
+  border: 1.5px solid var(--chord);
+  border-radius: 6px;
+  color: var(--chord);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.seg.is-playing .bar-no {
+  background: var(--accent);
+  color: #fff;
+}
+
+.section-pill {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--section);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bar-menu {
+  margin-left: auto;
+  min-width: 44px;
+  height: 26px;
+  border: none;
+  background: none;
+  color: var(--fg2);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.seg-chords {
+  position: relative;
+  height: 28px;
+}
+
+/* コード名は表示だけ（当たり判定はコード欄全体で取る） */
+.chord-label {
+  position: absolute;
+  top: 2px;
+  height: 24px;
+  line-height: 24px;
+  padding: 0 5px;
+  pointer-events: none;
+  color: var(--chord);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+/* コードを置ける枠（拍ごと） */
+.chord-slot {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border: 1.5px dashed var(--line);
+  border-radius: 6px;
+  background: var(--slot-bg);
+  pointer-events: none;
+}
+
+.chord-slot-cursor {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-weak);
+  pointer-events: none;
+}
+
+.seg-strings {
+  position: relative;
+  height: 192px; /* 32px × 6弦 */
+  /* 各弦の線を 32px 間隔の中央に引く */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 15.5px,
+    var(--line) 15.5px,
+    var(--line) 16.5px,
+    transparent 16.5px,
+    transparent 32px
+  );
+}
+
+.seg-strings.bl::before,
+.seg-strings.br::after {
+  content: '';
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  width: 1.5px;
+  background: var(--line-strong);
+}
+
+.seg-strings.bl::before {
+  left: 0;
+}
+
+.seg-strings.br::after {
+  right: 0;
+}
+
+/* マスの区切り（上下いっぱいに引いて、1マスの範囲を分かりやすくする） */
+.grid-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--line);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.grid-line.beat {
+  opacity: 1;
+}
+
+/* 1拍おきの背景 */
+.beat-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--band-bg);
+  pointer-events: none;
+}
+
+/* 再生中の拍（数字の上から薄く重ねる） */
+.play-beat {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--play);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.cursor-col {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-weak);
+  pointer-events: none;
+}
+
+.cursor-cell {
+  position: absolute;
+  height: 28px;
+  margin-top: 2px;
+  border: 2px solid var(--accent);
+  border-radius: 7px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fret {
+  position: absolute;
+  width: 28px;
+  height: 22px;
+  margin-top: 5px;
+  line-height: 22px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--seg-bg);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.fret.is-mute {
+  color: var(--fg2);
+}
+
+.fret.on-band,
+.rest-mark.on-band {
+  background: var(--band-bg);
+}
+
+.rest-mark {
+  position: absolute;
+  top: 83px;
+  width: 28px;
+  height: 26px;
+  line-height: 22px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--fg2);
+  border: 1.5px solid var(--fg2);
+  border-radius: 6px;
+  background: var(--seg-bg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.add-bar {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+
+/* ---------- 入力パッド ---------- */
+
+.pad {
+  flex: none;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--pad-bg);
+}
+
+.pad-collapsed {
+  padding-top: 8px;
+}
+
+/* iPad など幅が広いときは、パッドを中央に寄せて指の移動を減らす */
+.pad > :not(.sheet-backdrop) {
+  max-width: 600px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.pad-btn {
+  height: 44px;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: 10px;
+  background: var(--btn);
+  font-size: 18px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+.pad-btn:active {
+  background: var(--btn-active);
+}
+
+.pad-btn.is-on {
+  background: var(--accent);
+  color: #fff;
+}
+
+.pad-btn.is-current {
+  outline: 2.5px solid var(--accent);
+  outline-offset: -2.5px;
+}
+
+.pad-btn.primary-btn {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.pad-btn.danger-text {
+  color: var(--danger);
+  font-size: 15px;
+}
+
+.pad-controls {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.mode-btn {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 段と段の間は 10px 以上空けて、隣の段のボタンを押してしまわないようにする */
+.palette {
+  display: flex;
+  gap: 6px;
+  height: 44px;
+  margin-top: 10px;
+}
+
+.palette-scroll {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.palette-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: none;
+  min-width: 52px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 10px;
+  background: var(--btn);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+.chip:active {
+  background: var(--btn-active);
+}
+
+.chip b {
+  font-size: 15px;
+}
+
+.chip small {
+  font-size: 9px;
+  color: var(--fg2);
+  letter-spacing: 0.5px;
+}
+
+/* この曲の押さえ方（全曲共通のパレットと区別する） */
+.chip-song {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.chip-song b {
+  color: var(--chord);
+}
+
+.chip-divider {
+  flex: none;
+  width: 1px;
+  margin: 6px 1px;
+  background: var(--line);
+}
+
+.chip-action {
+  min-width: 48px;
+  color: var(--accent);
+}
+
+.chip-action b {
+  font-size: 17px;
+}
+
+.chip-action small {
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.fret-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 7px 5px;
+  margin-top: 10px;
+}
+
+.fret-btn {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fret-btn.small-text {
+  font-size: 15px;
+}
+
+/* ---------- コード入力パッド ---------- */
+
+.chord-pad-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chord-pad-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg2);
+  padding-left: 4px;
+}
+
+.chord-pad-head .icon-btn {
+  min-width: 38px;
+  height: 38px;
+  font-size: 18px;
+}
+
+.recent-chords {
+  height: 40px;
+  margin-top: 4px;
+}
+
+.chord-preview-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 5px;
+}
+
+.chord-preview {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--chord);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voicing-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg2);
+  letter-spacing: 0.5px;
+}
+
+.chord-preview-row .pad-btn {
+  padding: 0 14px;
+}
+
+.root-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.root-btn {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.acc-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.acc-row .pad-btn {
+  flex: 1;
+  font-size: 15px;
+}
+
+.q-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px 5px;
+  margin-top: 7px;
+}
+
+.q-btn {
+  height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.free-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.free-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 範囲選択 ---------- */
+
+.selection-bar {
+  flex: none;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--pad-bg);
+}
+
+.selection-bar p {
+  margin: 2px 4px 8px;
+  font-size: 14px;
+}
+
+.selection-actions {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.selection-actions .pad-btn {
+  font-size: 15px;
+}
+
+/* ---------- パレット編集 ---------- */
+
+.shape-preview {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.shape-preview div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0;
+  border-radius: 8px;
+  background: var(--bg2);
+}
+
+.shape-preview small {
+  font-size: 10px;
+  color: var(--fg2);
+}
+
+.shape-preview b {
+  font-size: 18px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--bg2);
+}
+
+.palette-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 4px;
+}
+
+.palette-item-main small {
+  font-size: 12px;
+  color: var(--fg2);
+}
+
+.palette-item .icon-btn {
+  min-width: 40px;
+  font-size: 17px;
+}
+
+/* 短い小節（弱起など）の印 */
+.len-mark {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg2);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ---------- TAB 譜を横に流す（全小節を1行・横スクロール） ---------- */
+
+.tab-scroll.is-horizontal {
+  overflow-x: auto;
+  overflow-y: auto;
+}
+
+.tab-view.is-horizontal {
+  width: max-content;
+}
+
+.tab-view.is-horizontal .tab-row {
+  margin-bottom: 0;
+}
+
+/* 弦の番号は左に固定して、横にスクロールしても見えるようにする */
+.tab-view.is-horizontal .row-label {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+
+.row-trailing {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.add-bar.is-vertical {
+  flex-direction: column;
+  padding: 0;
+}
+
+/* ヘッダーの「横に流す ⇔ 縦に並べる」 */
+.flow-toggle {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.flow-toggle:active {
+  background: var(--btn-active);
+}
+
+/* ---------- スマホ横向き: 左 = 動画と操作 / 中央 = TAB（横に流す） / 右 = 入力パッド ---------- */
+
+.song-page.is-landscape {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.song-page.is-landscape > .app-header {
+  grid-column: 1 / -1;
+  min-height: calc(40px + env(safe-area-inset-top));
+}
+
+.song-page.is-landscape .header-title-sub {
+  display: none;
+}
+
+.song-page.is-landscape > .top-block {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 216px;
+  padding: 6px 8px 8px;
+  overflow-y: auto;
+  border-bottom: none;
+  border-right: 1px solid var(--line);
+}
+
+.song-page.is-landscape > .top-block .transport-wrap.mini {
+  flex: none;
+}
+
+.song-page.is-landscape > .top-block .loop-bar {
+  padding: 0;
+}
+
+.song-page.is-landscape > .tab-scroll {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.song-page.is-landscape > .pad,
+.song-page.is-landscape > .selection-bar {
+  grid-column: 3;
+  grid-row: 2;
+  width: 300px;
+  overflow-y: auto;
+  border-top: none;
+  border-left: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+/* 入力パッドを閉じているときは、右に細い「開く」ボタンだけ */
+.song-page.is-landscape > .pad.pad-collapsed {
+  width: auto;
+  display: flex;
+  align-items: center;
+  padding: 8px;
+}
+
+.song-page.is-landscape > .pad.pad-collapsed .btn {
+  width: auto;
+  height: auto;
+  padding: 14px 10px;
+  writing-mode: vertical-rl;
+  letter-spacing: 2px;
+}
+
+.song-page.is-landscape .selection-actions {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.song-page.is-landscape > .top-block {
+  gap: 6px;
+  padding: 4px 8px 4px;
+}
+
+.song-page.is-landscape .transport-wrap.mini {
+  gap: 4px;
+}
+
+/* 右の入力パッドは幅が狭いので、文字のボタンは小さめの字にして折り返さない */
+.song-page.is-landscape .pad .fret-btn.small-text,
+.song-page.is-landscape .pad .mode-btn {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 0 2px;
+}
+
+.song-page.is-landscape .mini-row .play-btn,
+.song-page.is-landscape .mini-row .speed-select {
+  height: 36px;
+}
+
+.song-page.is-landscape .mini-row .tool-btn,
+.song-page.is-landscape .src-switch.small button {
+  height: 32px;
+}
+
+.song-page.is-landscape .now-next.mini .pos-bar {
+  min-height: 40px;
+}
+
+/* 小節番号・印・メニューが小節の幅からはみ出して、隣の小節のボタンに重ならないようにする */
+.seg-head {
+  overflow: hidden;
+}
+
+.seg-head .bar-no,
+.seg-head .bar-menu {
+  flex: none;
+}
+
+.seg-head .bar-menu {
+  min-width: 36px;
+}
+
+.tempo-mark,
+.len-mark,
+.section-pill {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-title-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-page.is-landscape .pad .q-btn {
+  font-size: 12px;
+  padding: 0 1px;
+}
+
+/* 設定のチェック項目 */
+.toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toggle-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg2);
+  cursor: pointer;
+}
+
+.toggle-row input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  accent-color: var(--accent);
+}
+
+.toggle-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toggle-row b {
+  font-size: 15px;
+}
+
+.toggle-row small {
+  font-size: 12px;
+  color: var(--fg2);
+  line-height: 1.5;
+}
+
+/* ---------- 再生中のシンプル表示 ---------- */
+
+.loop-badge {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 譜面の中の、再生に要らないもの（小節のメニュー・コード欄の点線枠） */
+.song-page.is-focus .bar-menu,
+.song-page.is-focus .chord-slot {
+  display: none;
+}
+
+/* ---------- TAB の寸法（CSS 変数）。src/ui/metrics.ts と合わせる ---------- */
+
+.tab-view {
+  --head-h: 30px;
+  --chord-h: 28px;
+  --str-h: 32px;
+  --note-w: 28px;
+  --note-h: 22px;
+  --note-fs: 16px;
+  --chord-fs: 15px;
+  --barno-h: 26px;
+  --barno-fs: 12px;
+}
+
+/* 詰めた表示（再生を見る用）: マス幅と弦の間隔を小さく。数字は 14px の太字で読める大きさを保つ */
+.tab-view.is-dense {
+  --head-h: 22px;
+  --chord-h: 22px;
+  --str-h: 22px;
+  --note-w: 22px;
+  --note-h: 18px;
+  --note-fs: 14px;
+  --chord-fs: 14px;
+  --barno-h: 18px;
+  --barno-fs: 11px;
+}
+
+.tab-view .seg-head {
+  height: var(--head-h);
+  padding-bottom: calc(var(--head-h) - var(--barno-h));
+}
+
+.tab-view .bar-no,
+.tab-view .bar-menu {
+  height: var(--barno-h);
+  font-size: var(--barno-fs);
+}
+
+.tab-view .bar-menu {
+  font-size: calc(var(--barno-fs) + 6px);
+}
+
+.tab-view .seg-chords {
+  height: var(--chord-h);
+}
+
+.tab-view .chord-label {
+  height: calc(var(--chord-h) - 4px);
+  line-height: calc(var(--chord-h) - 4px);
+  font-size: var(--chord-fs);
+}
+
+.tab-view .seg-strings {
+  height: calc(var(--str-h) * 6);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--str-h) / 2 - 0.5px),
+    var(--line) calc(var(--str-h) / 2 - 0.5px),
+    var(--line) calc(var(--str-h) / 2 + 0.5px),
+    transparent calc(var(--str-h) / 2 + 0.5px),
+    transparent var(--str-h)
+  );
+}
+
+.tab-view .seg-strings.bl::before,
+.tab-view .seg-strings.br::after {
+  top: calc(var(--str-h) / 2);
+  bottom: calc(var(--str-h) / 2);
+}
+
+.tab-view .fret {
+  width: var(--note-w);
+  height: var(--note-h);
+  line-height: var(--note-h);
+  margin-top: calc((var(--str-h) - var(--note-h)) / 2);
+  font-size: var(--note-fs);
+}
+
+.tab-view .cursor-cell {
+  height: calc(var(--str-h) - 4px);
+}
+
+.tab-view .rest-mark {
+  width: var(--note-w);
+  height: calc(var(--note-h) + 4px);
+  line-height: var(--note-h);
+  font-size: calc(var(--note-fs) - 3px);
+}
+
+.tab-view.is-dense .tab-row {
+  margin-bottom: 4px;
+}
+
+.tab-view.is-dense .bar-no {
+  min-width: 24px;
+  padding: 0 6px;
+}
+
+.tab-view.is-dense .tempo-mark,
+.tab-view.is-dense .len-mark,
+.tab-view.is-dense .section-pill {
+  font-size: 10px;
+  padding: 0 4px;
+}

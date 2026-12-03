@@ -1,0 +1,87 @@
+# TAB Sync — 実機確認とデプロイの手順
+
+すべて PowerShell で `C:\Users\user\Desktop\tab-sync` に移動してから実行する。
+このPCは PowerShell の実行ポリシーで `npm` / `npx` がブロックされるため、`npm.cmd` / `npx.cmd` を使う。
+
+```powershell
+cd C:\Users\user\Desktop\tab-sync
+```
+
+## 1. iPhone / iPad で確認する方法
+
+| 方法 | 使いどころ | 注意 |
+|---|---|---|
+| A. 同じWi-Fiからローカルサーバー | 入力UIの確認（保存すると即反映） | HTTP なので PWA・合成音・共有シートは使えない |
+| B. Cloudflare Quick Tunnel | YouTube・合成音の確認（Phase 2 以降） | URL は起動のたびに変わる |
+| C. Cloudflare のプレビューURL | 本番と同じ条件での最終確認 | 本番とは保存データが別 |
+| D. 本番URL | ホーム画面に追加して普段使い | — |
+
+### A. 同じWi-Fiからローカルサーバー
+
+```powershell
+npm.cmd run dev:host
+```
+
+表示された `Network: http://192.168.x.x:5175/` を iPhone の Safari で開く。
+初回に Windows のファイアウォール確認が出たら「プライベートネットワーク」で許可する。
+
+### B. Cloudflare Quick Tunnel（HTTPS）
+
+初回だけインストール:
+
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+
+ターミナルを2つ使う。1つ目で `npm.cmd run dev`、2つ目で:
+
+```powershell
+cloudflared tunnel --url http://localhost:5175
+```
+
+表示された `https://xxxx.trycloudflare.com` を iPhone で開く。アカウント不要。
+
+### 画面内デバッグ
+
+URL の末尾に `?debug=1` を付けると、画面右下にコンソール（eruda）が出る。
+Windows からは iPhone の Safari 開発ツールに接続できないため、エラー確認はこれを使う。
+
+## 2. Cloudflare へのデプロイ
+
+### 初回だけ
+
+1. https://dash.cloudflare.com/sign-up で無料アカウントを作る
+2. ダッシュボードの「Workers & Pages」を一度開き、workers.dev のサブドメインを決める
+3. ログイン（ブラウザが開くので許可する）
+
+```powershell
+npx.cmd wrangler login
+```
+
+### 本番へデプロイ
+
+```powershell
+npm.cmd run deploy
+```
+
+ビルド → `dist/` を Workers（静的アセット）として配信する。
+本番URL: **https://tab-sync.tai-apps.workers.dev**
+
+**この URL（wrangler.jsonc の `name`）は変えないこと。** 保存データは URL 単位なので、
+変えると今までの曲が見えなくなる。変える場合は先に全曲を書き出して、新しい URL で読み込む。
+
+### プレビュー（本番を変えずに確認）
+
+```powershell
+npm.cmd run deploy:preview
+```
+
+出力されたバージョンごとのプレビュー URL を開く。
+
+## 3. iPhone で使うときの注意
+
+- **ホーム画面に追加して使う**（Safari の共有ボタン →「ホーム画面に追加」）。
+  ホーム画面に追加していないサイトのデータは、7日間使わないと Safari に消されることがある。
+- ホーム画面のアプリと Safari のタブは **保存場所が別**。Safari で作った曲は
+  ホーム画面のアプリには出てこないので、移すときは 設定 → 全曲を書き出す → 読み込む。
+- 定期的に「全曲を書き出す」でバックアップを取る（7日以上空くと一覧に通知が出る）。
