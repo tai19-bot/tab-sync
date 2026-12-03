@@ -2,55 +2,61 @@
  * JSON 読み込み時の検証と正規化。
  * 形が正しくないデータは読み込まず、既存データを壊さない。
  */
-import { z } from 'zod';
+// 軽量版（zod/mini）。メソッドをつなげる書き方の代わりに .check(...) で条件を足す
+import * as z from 'zod/mini';
 import { newId } from './ids';
 import { emptyStrings } from './song';
 import { CURRENT_SCHEMA, FutureSchemaError, migrateSong } from './migrate';
 import { defaultDivision, isOnGrid, isValidDivision, measureTicks, ticksPerBar } from './time';
 import type { PaletteShape, Song } from './types';
 
-const stringCell = z.union([z.number().int().min(0).max(24), z.literal('x'), z.null()]);
-const tick = z.number().int().min(0).max(15);
+/** 整数（min 以上、max 以下） */
+const intIn = (min: number, max?: number) =>
+  max === undefined ? z.int().check(z.gte(min)) : z.int().check(z.gte(min), z.lte(max));
+const bpmValue = z.number().check(z.positive(), z.lte(999));
+const nonEmpty = z.string().check(z.minLength(1));
+
+const stringCell = z.union([intIn(0, 24), z.literal('x'), z.null()]);
+const sixStrings = z.array(stringCell).check(z.length(6));
+const tick = intIn(0, 15);
 
 const tabEvent = z.discriminatedUnion('type', [
-  z.object({ tick, type: z.literal('notes'), strings: z.array(stringCell).length(6) }),
+  z.object({ tick, type: z.literal('notes'), strings: sixStrings }),
   z.object({ tick, type: z.literal('rest') }),
 ]);
 
 const measure = z.object({
-  id: z.string().min(1),
-  division: z.number().int().positive(),
-  section: z.string().optional(),
-  bpm: z.number().positive().max(999).optional(),
-  lengthTicks: z.number().int().min(1).max(15).optional(),
+  id: nonEmpty,
+  division: z.int().check(z.positive()),
+  section: z.optional(z.string()),
+  bpm: z.optional(bpmValue),
+  lengthTicks: z.optional(intIn(1, 15)),
   chords: z.array(z.object({ tick, name: z.string() })),
   events: z.array(tabEvent),
 });
 
 export const songSchema = z.object({
-  id: z.string().min(1),
-  schemaVersion: z.number().int().min(1),
+  id: nonEmpty,
+  schemaVersion: intIn(1),
   title: z.string(),
   artist: z.string(),
   timeSig: z.enum(['4/4', '3/4', '6/8']),
-  bpm: z.number().positive().max(999),
-  defaultDivision: z.number().int().positive(),
-  youtube: z.object({ url: z.string(), videoId: z.string() }).nullable(),
+  bpm: bpmValue,
+  defaultDivision: z.int().check(z.positive()),
+  youtube: z.nullable(z.object({ url: z.string(), videoId: z.string() })),
   // bpm は古い形式（同期ポイントごとのテンポ）。読み込み時に小節のテンポ変更へ移す
-  syncPoints: z.array(
-    z.object({ measureId: z.string(), timeSec: z.number(), bpm: z.number().positive().max(999).optional() }),
-  ),
-  measures: z.array(measure).min(1),
-  voicings: z.array(z.object({ chordName: z.string(), strings: z.array(stringCell).length(6) })).optional(),
+  syncPoints: z.array(z.object({ measureId: z.string(), timeSec: z.number(), bpm: z.optional(bpmValue) })),
+  measures: z.array(measure).check(z.minLength(1)),
+  voicings: z.optional(z.array(z.object({ chordName: z.string(), strings: sixStrings }))),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
 
 export const paletteShapeSchema = z.object({
-  id: z.string().min(1),
+  id: nonEmpty,
   label: z.string(),
-  chordName: z.string().optional(),
-  strings: z.array(stringCell).length(6),
+  chordName: z.optional(z.string()),
+  strings: sixStrings,
 });
 
 export const backupSchema = z.object({
@@ -58,7 +64,7 @@ export const backupSchema = z.object({
   format: z.literal(1),
   exportedAt: z.string(),
   songs: z.array(songSchema),
-  palette: z.array(paletteShapeSchema).optional(),
+  palette: z.optional(z.array(paletteShapeSchema)),
 });
 
 export { migrateLegacyTempo } from './migrate';
