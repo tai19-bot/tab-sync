@@ -22,6 +22,7 @@ import type {
   HistoryListResponse,
   HistorySongResponse,
   LiveConflictResponse,
+  LiveEvent,
   LiveStateResponse,
   LiveStatus,
   PatchLiveRequest,
@@ -54,9 +55,26 @@ export interface LiveStorage {
   deleteAll(): Promise<void>;
 }
 
-export interface DurableObjectState {
+/**
+ * WebSocket（Hibernation API）。本番の Durable Object にはあり、テストの偽物には無いこともある。
+ * つないでいる間 Durable Object を起こしておかずに済む（無料プランでも使える）
+ */
+export interface HibernatableSockets {
+  acceptWebSocket(ws: WebSocket): void;
+  getWebSockets(): WebSocket[];
+  setWebSocketAutoResponse?(pair: unknown): void;
+}
+
+export interface DurableObjectState extends Partial<HibernatableSockets> {
   readonly storage: LiveStorage;
 }
+
+/** Workers の実行環境にだけある型（lib に無いので、使う分だけ書く） */
+declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } };
+declare const WebSocketRequestResponsePair: { new (request: string, response: string): unknown } | undefined;
+
+/** 1つの共有に同時につなげる数（開きっぱなしの画面が多すぎるとき） */
+export const MAX_SOCKETS = 100;
 
 export interface DurableObjectId {
   toString(): string;
@@ -200,10 +218,18 @@ export class LiveShareCore {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly storage: LiveStorage;
   private readonly now: () => number;
+  /** 変わったことを、つないでいる画面に知らせる（保存が済んでから呼ぶ） */
+  private readonly notify: (e: LiveEvent) => void;
 
-  constructor(storage: LiveStorage, now: () => number = () => Date.now()) {
+  constructor(storage: LiveStorage, now: () => number = () => Date.now(), notify: (e: LiveEvent) => void = () => {}) {
     this.storage = storage;
     this.now = now;
+    this.notify = notify;
+  }
+
+  /** 共有があるか（WebSocket をつなぐ前に確かめる） */
+  async exists(): Promise<boolean> {
+    return (await this.storage.get<LiveMeta>(META_KEY)) !== undefined;
   }
 
   run(command: LiveCommand): Promise<LiveResult> {
@@ -226,6 +252,7 @@ export class LiveShareCore {
       case 'delete':
         requireOwner(meta, command.tokenHash, CHANGE);
         await this.storage.deleteAll();
+        this.notify({ type: 'gone' });
         return { status: 204 };
       case 'history':
         requireOwner(meta, command.tokenHash, SEE_HISTORY);
@@ -310,6 +337,7 @@ export class LiveShareCore {
     const writes: Promise<unknown>[] = [this.storage.put({ [META_KEY]: next, [songKey(version)]: song })];
     if (dropped.length > 0) writes.push(this.storage.delete(dropped.map((h) => songKey(h.version))));
     await Promise.all(writes);
+    this.notify({ type: 'changed', version: next.version, access: next.access });
     return { status: 200, body: stateOf(next) };
   }
 
@@ -320,6 +348,7 @@ export class LiveShareCore {
     if (access === meta.access) return { status: 200, body: stateOf(meta) };
     const next: LiveMeta = { ...meta, access };
     await this.storage.put({ [META_KEY]: next });
+    this.notify({ type: 'changed', version: next.version, access: next.access });
     return { status: 200, body: stateOf(next) };
   }
 
@@ -339,13 +368,76 @@ export class LiveShareCore {
  */
 export class LiveShare {
   private readonly core: LiveShareCore;
+  private readonly state: DurableObjectState;
 
   constructor(state: DurableObjectState, _env: unknown) {
-    this.core = new LiveShareCore(state.storage);
+    this.state = state;
+    this.core = new LiveShareCore(state.storage, undefined, (e) => this.broadcast(e));
+    // "ping" には Durable Object を起こさずに "pong" を返す
+    try {
+      if (typeof WebSocketRequestResponsePair !== 'undefined') {
+        state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair('ping', 'pong'));
+      }
+    } catch {
+      /* 未対応の環境 */
+    }
+  }
+
+  private broadcast(e: LiveEvent): void {
+    const text = JSON.stringify(e);
+    for (const ws of this.state.getWebSockets?.() ?? []) {
+      try {
+        ws.send(text);
+        if (e.type === 'gone') ws.close(1000, 'gone');
+      } catch {
+        /* 切れている */
+      }
+    }
+  }
+
+  /** WebSocket をつなぐ（Worker が Upgrade: websocket の GET をそのまま渡してくる） */
+  private async connect(): Promise<Response> {
+    if (!(await this.core.exists())) throw notFoundShare();
+    const { acceptWebSocket, getWebSockets } = this.state;
+    if (!acceptWebSocket || !getWebSockets) throw new HttpError(501, 'この環境では即時反映を使えません。');
+    if (getWebSockets.call(this.state).length >= MAX_SOCKETS) {
+      throw new HttpError(503, '同時につないでいる画面が多すぎます。');
+    }
+    const pair = new WebSocketPair();
+    acceptWebSocket.call(this.state, pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
+  }
+
+  /** 自動応答が無い環境向け（Hibernation API から呼ばれる） */
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+    if (message === 'ping') {
+      try {
+        ws.send('pong');
+      } catch {
+        /* 切れている */
+      }
+    }
+  }
+
+  webSocketClose(ws: WebSocket, code: number): void {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code);
+    } catch {
+      /* すでに閉じている */
+    }
+  }
+
+  webSocketError(ws: WebSocket): void {
+    try {
+      ws.close(1011);
+    } catch {
+      /* すでに閉じている */
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
     try {
+      if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return await this.connect();
       let command: LiveCommand;
       try {
         command = (await request.json()) as LiveCommand;

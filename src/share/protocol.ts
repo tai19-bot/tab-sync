@@ -70,6 +70,13 @@ export interface LiveConflictResponse extends LiveStatus, ErrorResponse {
   song: Song;
 }
 
+/**
+ * GET /api/live/:id/ws（WebSocket）でサーバーから届く知らせ。
+ * changed = 曲か権限が変わった（受け取ったら GET ?since= で取り込む）、gone = 共有が止められた。
+ * クライアントから "ping" を送ると "pong" が返る（つながりを保つため）
+ */
+export type LiveEvent = { type: 'changed'; version: number; access: Access } | { type: 'gone' };
+
 /** POST /api/live → 201 */
 export interface CreatedLiveResponse extends LiveStatus {
   /** 持ち主の合言葉。作成時に一度だけ返す */

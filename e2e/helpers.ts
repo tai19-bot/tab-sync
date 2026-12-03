@@ -4,7 +4,7 @@
  * - 曲の作成・読み込み、TAB のマスのタップ、カーソル位置の読み取り
  * - auditTapTargets: ボタン同士の重なり・間隔の検査（iPhone の押し間違い対策）
  */
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 
 export { expect };
 
@@ -340,6 +340,7 @@ export async function fakeShareApi(page: Page, store: Map<string, StoredShare>) 
     }
     if (req.method() === 'DELETE') {
       store.delete(id);
+      broadcast(store, id, { type: 'gone' });
       return route.fulfill({ status: 204 });
     }
     return json(405, { error: 'method' });
@@ -359,11 +360,38 @@ export interface StoredLive {
 
 let liveSeq = 0;
 
+/** 即時反映の WebSocket の偽物: store（= サーバー）ごと・共有ごとに、つないでいる画面 */
+const liveSockets = new WeakMap<Map<string, StoredLive>, Map<string, Set<WebSocketRoute>>>();
+function socketsOf(store: Map<string, StoredLive>, id: string): Set<WebSocketRoute> {
+  let byId = liveSockets.get(store);
+  if (!byId) liveSockets.set(store, (byId = new Map()));
+  let set = byId.get(id);
+  if (!set) byId.set(id, (set = new Set()));
+  return set;
+}
+function broadcast(store: Map<string, StoredLive>, id: string, event: unknown): void {
+  for (const ws of socketsOf(store, id)) ws.send(JSON.stringify(event));
+}
+
 /**
  * /api/live の偽物（版の番号・権限・合言葉・以前の版・先に更新されたときの 409 を本物と同じ形で返す）。
  * 同じ store を複数の端末（ブラウザのコンテキスト）に渡すと、サーバーを共有している状態になる。
+ * 即時反映の WebSocket（/api/live/:id/ws）も偽物でつなぎ、更新・権限の変更・停止を知らせる。
  */
 export async function fakeLiveApi(target: Page | BrowserContext, store: Map<string, StoredLive>) {
+  await target.routeWebSocket(/\/api\/live\/[A-Za-z0-9]+\/ws$/, (ws) => {
+    const id = new URL(ws.url()).pathname.split('/')[3];
+    if (!store.has(id)) {
+      void ws.close({ code: 1008, reason: 'not found' });
+      return;
+    }
+    const set = socketsOf(store, id);
+    set.add(ws);
+    ws.onMessage((m) => {
+      if (m === 'ping') ws.send('pong');
+    });
+    ws.onClose(() => set.delete(ws));
+  });
   await target.route('**/api/live**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -377,7 +405,8 @@ export async function fakeLiveApi(target: Page | BrowserContext, store: Map<stri
     if (req.method() === 'POST' && !id) {
       const body = req.postDataJSON();
       const newId = `live${Date.now().toString(36)}${(liveSeq++).toString(36)}`;
-      const rec: StoredLive = { song: body.song, version: 1, access: body.access, ownerToken: `own-${newId}`, updatedAt: Date.now(), history: [] };
+      // 本物と同じく、曲の id は共有の id にする
+      const rec: StoredLive = { song: { ...body.song, id: newId }, version: 1, access: body.access, ownerToken: `own-${newId}`, updatedAt: Date.now(), history: [] };
       store.set(newId, rec);
       return json(201, { id: newId, ownerToken: rec.ownerToken, url: `${url.origin}/l/${newId}`, version: 1, access: rec.access, updatedAt: rec.updatedAt });
     }
@@ -408,14 +437,16 @@ export async function fakeLiveApi(target: Page | BrowserContext, store: Map<stri
       const body = req.postDataJSON();
       if (body.baseVersion !== rec.version) return json(409, { error: 'ほかの人が先に更新しました。', ...state(true) });
       rec.history.unshift({ version: rec.version, savedAt: rec.updatedAt, by: isOwner ? 'owner' : 'editor', song: rec.song });
-      rec.song = body.song;
+      rec.song = { ...body.song, id };
       rec.version += 1;
       rec.updatedAt = Date.now();
+      broadcast(store, id, { type: 'changed', version: rec.version, access: rec.access });
       return json(200, state(false));
     }
     if (!isOwner) return json(auth ? 403 : 401, { error: 'オーナーだけができます' });
     if (req.method() === 'PATCH') {
       rec.access = req.postDataJSON().access;
+      broadcast(store, id, { type: 'changed', version: rec.version, access: rec.access });
       return json(200, state(false));
     }
     if (req.method() === 'DELETE') {

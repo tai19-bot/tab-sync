@@ -3,7 +3,8 @@
  *
  * - 端末ごとの曲は今まで通り IndexedDB にある。どの曲がどの連動共有とつながっているか（LiveLink）と、
  *   最後にサーバーとそろえた内容（base）を別に保存する。曲データそのもの（JSON 書き出し）には入れない。
- * - 曲を開いている間は数秒〜十数秒ごと・アプリに戻ったとき・電波が戻ったときに最新を取り込む。
+ * - 曲を開いている間は、サーバーから変更の知らせ（WebSocket、liveSocket.ts）が届いたらすぐ取り込む。
+ *   知らせが届かない環境でも、十数秒ごと・アプリに戻ったとき・電波が戻ったときに最新を取り込む。
  * - この端末で編集すると（editSeq が増える）少し待ってから送る。
  * - サーバーも変わっていたら、base・自分・サーバーの3つから小節ごとにまとめてから送る（mergeSongs）。
  *   同じ小節を同時に直したときは自分の内容を優先し、上書きされた内容はサーバーの「以前の版」に残る。
@@ -18,6 +19,7 @@ import { addSong, upsertInMemory, useLibrary } from '../state/library';
 import { showToast } from '../state/toast';
 import { getKV, putSong, setKV } from '../storage/db';
 import * as api from './api';
+import { useLiveSocket } from './liveSocket';
 import { useVisiblePoll } from './usePoll';
 
 export type Role = 'owner' | 'member';
@@ -51,8 +53,13 @@ const LINKS_KEY = 'live-links';
 const baseKey = (songId: string) => `live-base:${songId}`;
 /** 曲を開いている間に最新を確かめる間隔 */
 export const POLL_MS = 10_000;
-/** 編集してから送るまで待つ時間（続けて入力しているときにまとめて送る） */
-const PUSH_DELAY_MS = 1500;
+/** 即時反映（WebSocket）がつながっている間の確認の間隔（念のため） */
+export const SOCKET_POLL_MS = 60_000;
+/**
+ * 編集してから送るまで待つ時間（続けて入力しているときにまとめて送る）。
+ * サーバーの書き込みの回数制限（1分に60回）を超えないよう、1秒より短くしない
+ */
+const PUSH_DELAY_MS = 1000;
 
 export const canEdit = (l: LiveLink): boolean => l.role === 'owner' || l.access === 'edit';
 
@@ -271,9 +278,13 @@ useEditor.subscribe((s, prev) => {
   );
 });
 
-/** 曲を開いている間、定期的・アプリに戻ったとき・電波が戻ったときに同期する。権限も画面に反映する */
+/**
+ * 曲を開いている間、変更の知らせが届いたとき・定期的・アプリに戻ったとき・電波が戻ったときに同期する。
+ * 権限も画面に反映する
+ */
 export function useLiveSync(songId: string | null): void {
   const linked = useLive((s) => !!songId && !!s.links[songId]);
+  const shareId = useLive((s) => (songId ? (s.links[songId]?.shareId ?? null) : null));
   const readOnly = useLive((s) => {
     const l = songId ? s.links[songId] : undefined;
     return !!l && !canEdit(l);
@@ -284,7 +295,15 @@ export function useLiveSync(songId: string | null): void {
     if (songId && editorSongId === songId) setReadOnly(readOnly);
   }, [songId, editorSongId, readOnly]);
 
-  useVisiblePoll(songId && linked ? () => void syncSong(songId) : null, POLL_MS, songId, true);
+  const connected = useLiveSocket(shareId, (e) => {
+    if (!songId) return;
+    const l = useLive.getState().links[songId];
+    // 自分が送った更新の知らせなど、もう取り込んである版なら何もしない
+    if (e?.type === 'changed' && l && e.version === l.version && e.access === l.access) return;
+    void syncSong(songId);
+  });
+
+  useVisiblePoll(songId && linked ? () => void syncSong(songId) : null, connected ? SOCKET_POLL_MS : POLL_MS, songId, true);
 }
 
 let lastSyncAll = 0;

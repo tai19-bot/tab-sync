@@ -927,3 +927,88 @@ describe('Worker の入口', () => {
     expect(seen).toEqual([`/l/${id}`]);
   });
 });
+
+describe('即時反映（WebSocket）', () => {
+  /** つないでいる画面の偽物 */
+  class FakeSocket {
+    sent: string[] = [];
+    closed: number | null = null;
+    send(t: string) {
+      this.sent.push(t);
+    }
+    close(code: number) {
+      this.closed = code;
+    }
+  }
+
+  function objectWithSockets() {
+    const storage = new MemoryStorage();
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    const state = {
+      storage,
+      acceptWebSocket: () => {},
+      getWebSockets: () => sockets as unknown as WebSocket[],
+    };
+    return { object: new LiveShare(state, {}), sockets };
+  }
+  const command = (c: unknown) =>
+    new Request('https://live-share.internal/', { method: 'POST', body: JSON.stringify(c) });
+  const events = (s: FakeSocket) => s.sent.map((t) => JSON.parse(t));
+
+  it('更新・権限の変更のたびに、つないでいる画面すべてに新しい版を知らせる', async () => {
+    const { object, sockets } = objectWithSockets();
+    const hash = await sha256Hex('t'.repeat(43));
+    await object.fetch(command({ op: 'init', id: 'abcdefghijkl', song: song(), access: 'edit', ownerTokenHash: hash }));
+    expect(sockets[0].sent).toEqual([]); // 作っただけでは送らない
+    await object.fetch(command({ op: 'put', tokenHash: null, body: { text: JSON.stringify({ song: song(), baseVersion: 1 }) } }));
+    await object.fetch(command({ op: 'patch', tokenHash: hash, body: { text: JSON.stringify({ access: 'view' }) } }));
+    for (const s of sockets) {
+      expect(events(s)).toEqual([
+        { type: 'changed', version: 2, access: 'edit' },
+        { type: 'changed', version: 2, access: 'view' },
+      ]);
+    }
+  });
+
+  it('先に更新されていた（409）・権限が同じ・閲覧のみで断った、は知らせない', async () => {
+    const { object, sockets } = objectWithSockets();
+    const hash = await sha256Hex('t'.repeat(43));
+    await object.fetch(command({ op: 'init', id: 'abcdefghijkl', song: song(), access: 'view', ownerTokenHash: hash }));
+    const res = await object.fetch(command({ op: 'put', tokenHash: null, body: { text: JSON.stringify({ song: song(), baseVersion: 1 }) } }));
+    expect(res.status).toBe(403);
+    await object.fetch(command({ op: 'patch', tokenHash: hash, body: { text: JSON.stringify({ access: 'view' }) } }));
+    await object.fetch(command({ op: 'put', tokenHash: hash, body: { text: JSON.stringify({ song: song(), baseVersion: 1 }) } }));
+    const conflict = await object.fetch(command({ op: 'put', tokenHash: hash, body: { text: JSON.stringify({ song: song(), baseVersion: 1 }) } }));
+    expect(conflict.status).toBe(409);
+    expect(events(sockets[0])).toEqual([{ type: 'changed', version: 2, access: 'view' }]);
+  });
+
+  it('止めたら gone を送って閉じる', async () => {
+    const { object, sockets } = objectWithSockets();
+    const hash = await sha256Hex('t'.repeat(43));
+    await object.fetch(command({ op: 'init', id: 'abcdefghijkl', song: song(), access: 'view', ownerTokenHash: hash }));
+    await object.fetch(command({ op: 'delete', tokenHash: hash }));
+    expect(events(sockets[1])).toEqual([{ type: 'gone' }]);
+    expect(sockets[1].closed).toBe(1000);
+  });
+
+  const wsReq = (path: string, headers: Record<string, string> = { Upgrade: 'websocket' }) =>
+    req('GET', path, { headers });
+
+  it('WebSocket でない GET は 426、別のサイトからは 403、形の違う id は 404', async () => {
+    const env = makeEnv();
+    const { id } = await create(env);
+    expect((await handleLive(wsReq(`/api/live/${id}/ws`, {}), env)).status).toBe(426);
+    expect((await handleLive(wsReq(`/api/live/${id}/ws`, { Upgrade: 'websocket', Origin: 'https://evil.example' }), env)).status).toBe(403);
+    expect((await handleLive(wsReq('/api/live/bad!/ws'), env)).status).toBe(404);
+    expect((await handleLive(req('POST', `/api/live/${id}/ws`), env)).status).toBe(405);
+  });
+
+  it('Durable Object に渡す。無い共有は 404、WebSocket の無い環境は 501', async () => {
+    const env = makeEnv();
+    expect((await handleLive(wsReq(`/api/live/${generateShareId()}/ws`), env)).status).toBe(404);
+    const { id } = await create(env);
+    const res = await handleLive(wsReq(`/api/live/${id}/ws`), env);
+    expect(res.status).toBe(501); // テストの偽物には WebSocket が無い
+  });
+});

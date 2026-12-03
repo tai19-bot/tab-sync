@@ -13,6 +13,7 @@
  *   DELETE /api/live/:id                                    → 204                                      … 持ち主だけ
  *   GET    /api/live/:id/history                            → 200 { items: [{ version, savedAt, by }] } … 持ち主だけ
  *   GET    /api/live/:id/history/:version                   → 200 { version, savedAt, by, song }        … 持ち主だけ
+ *   GET    /api/live/:id/ws（WebSocket）                    → 101。曲・権限が変わるたびに LiveEvent を送る（即時反映）
  *
  * 持ち主 = 作成時に一度だけ返す ownerToken を Authorization: Bearer で送る人（サーバーには SHA-256 だけを保存）。
  * access が 'edit' なら、リンクを知っている人は合言葉なしで PUT できる（「リンクを知っている全員が編集可」）。
@@ -63,6 +64,8 @@ export interface LiveEnv {
 const LIVE_ROOT = '/api/live';
 /** /api/live/:id、/api/live/:id/history、/api/live/:id/history/:version */
 const LIVE_PATH = /^\/api\/live\/([^/]+)(?:\/(history)(?:\/([^/]+))?)?$/;
+/** /api/live/:id/ws */
+const WS_PATH = /^\/api\/live\/([^/]+)\/ws$/;
 const VERSION_PATTERN = /^[1-9][0-9]{0,14}$/;
 
 export const isLivePath = (pathname: string): boolean => pathname === LIVE_ROOT || pathname.startsWith(`${LIVE_ROOT}/`);
@@ -148,6 +151,18 @@ export async function handleLive(request: Request, env: LiveEnv): Promise<Respon
       enforceSameOrigin(request, url);
       await enforceRateLimit(request, env.LIVE_LIMITER);
       return await createLive(request, env, url);
+    }
+    const ws = WS_PATH.exec(url.pathname);
+    if (ws) {
+      // 即時反映の WebSocket（読むだけなので回数制限は見ない。別のサイトからは断る）
+      if (method !== 'GET') throw methodNotAllowed('GET');
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        throw new HttpError(426, 'WebSocket でつないでください。', { Upgrade: 'websocket' });
+      }
+      enforceSameOrigin(request, url);
+      if (!isShareId(ws[1])) throw notFoundShare();
+      const stub = env.LIVE.get(env.LIVE.idFromName(ws[1]));
+      return await stub.fetch(new Request('https://live-share.internal/ws', request));
     }
     const m = LIVE_PATH.exec(url.pathname);
     if (!m) throw new HttpError(404, 'そのAPIはありません。');

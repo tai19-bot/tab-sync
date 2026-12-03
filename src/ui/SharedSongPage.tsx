@@ -4,7 +4,8 @@ import { songDisplayTitle } from '../model/song';
 import type { Song } from '../model/types';
 import { copyAsMySong, parseSharedSong } from '../model/validate';
 import { fetchLive, fetchShare, type LiveState, type ShareKind } from '../share/api';
-import { joinLive, POLL_MS, useLive } from '../share/live';
+import { joinLive, POLL_MS, SOCKET_POLL_MS, useLive } from '../share/live';
+import { useLiveSocket } from '../share/liveSocket';
 import { useVisiblePoll } from '../share/usePoll';
 import { rememberImport, useShares } from '../share/shares';
 import { openSong, replaceSongFromRemote, useEditor } from '../state/editor';
@@ -98,7 +99,17 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
       /* 通信できないときは次の機会に */
     }
   };
-  useVisiblePoll(liveVersion === undefined ? null : () => void pollLive(liveVersion), POLL_MS, liveVersion);
+  // 変更の知らせが届いたらすぐ取り込む（届かない環境では定期的な確認だけ）
+  const connected = useLiveSocket(kind === 'live' && liveVersion !== undefined ? shareId : null, (e) => {
+    const v = currentVersion.current;
+    if (v === undefined || (e?.type === 'changed' && e.version === v)) return;
+    void pollLive(v);
+  });
+  useVisiblePoll(
+    liveVersion === undefined ? null : () => void pollLive(liveVersion),
+    connected ? SOCKET_POLL_MS : POLL_MS,
+    liveVersion,
+  );
 
   useSongPlayback(song);
 

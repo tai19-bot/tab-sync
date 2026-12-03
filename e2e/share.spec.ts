@@ -223,6 +223,56 @@ test('連動共有: 編集もできる共有で、お互いの変更が反映さ
   await other.context().close();
 });
 
+test('連動共有: 直したら、相手の画面にすぐ反映される（即時反映）', async ({ page, browser }, testInfo) => {
+  test.setTimeout(90_000);
+  const store = new Map<string, StoredLive>();
+  await fakeLiveApi(page, store);
+
+  await openApp(page);
+  await createSongViaUI(page, { title: 'すぐ反映される曲' });
+  await tapCell(page, 0, 0, 5);
+  await pressFret(page, '3');
+  await waitSaved(page);
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有する' }).click();
+  const sheet = page.getByRole('dialog', { name: '共有' });
+  await sheet.getByRole('button', { name: '編集もできる' }).click();
+  await sheet.getByRole('button', { name: '連動リンクを作る' }).click();
+  const shareId = (await sheet.getByRole('textbox', { name: '共有リンク' }).inputValue()).split('/l/')[1];
+  await page.keyboard.press('Escape');
+  await closePad(page);
+
+  // 見るだけの画面（/l/<id>）と、追加した相手の画面の両方に、定期的な確認（10秒）を待たずに届く
+  const viewer = await secondDevice(browser, testInfo, store);
+  await viewer.goto(`/l/${shareId}`);
+  await expect.poll(() => fretsIn(viewer, 0)).toEqual([{ cell: 0, string: 5, text: '3' }]);
+  const other = await secondDevice(browser, testInfo, store);
+  await other.goto(`/l/${shareId}`);
+  await other.getByRole('button', { name: '自分のアプリに追加（連動）' }).click();
+  await expect(other).toHaveURL(/\/#\/song\//);
+  await expect.poll(() => fretsIn(other, 0)).toEqual([{ cell: 0, string: 5, text: '3' }]);
+
+  // 相手が直す → オーナーと見るだけの画面に、すぐ入る
+  await tapCell(other, 1, 0, 4);
+  await pressFret(other, '7');
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 5_000 }).toBe(2);
+  await expect.poll(() => fretsIn(page, 1), { timeout: 4_000 }).toEqual([{ cell: 0, string: 4, text: '7' }]);
+  await expect.poll(() => fretsIn(viewer, 1), { timeout: 4_000 }).toEqual([{ cell: 0, string: 4, text: '7' }]);
+
+  // オーナーが直す → 相手にすぐ入る
+  await openPadAndInput(page, 2, '5');
+  await expect.poll(() => store.get(shareId)!.version, { timeout: 5_000 }).toBe(3);
+  await expect.poll(() => fretsIn(other, 2), { timeout: 4_000 }).toEqual([{ cell: 0, string: 5, text: '5' }]);
+
+  // 閲覧のみに切り替え → 相手はすぐ見るだけになる
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '共有（連動共有中）' }).click();
+  await sheet.getByRole('button', { name: '閲覧のみ' }).click();
+  await expect(other.locator('.header-title-sub')).toContainText('閲覧のみ', { timeout: 4_000 });
+  await viewer.context().close();
+  await other.context().close();
+});
+
 test('連動共有: 以前の版に戻せる', async ({ page }) => {
   const store = new Map<string, StoredLive>();
   await fakeLiveApi(page, store);
