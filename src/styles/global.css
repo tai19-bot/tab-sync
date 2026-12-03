@@ -2199,3 +2199,54 @@ input.is-invalid {
 .status-list span {
   color: var(--fg2);
 }
+
+/* ---------- 自動テストで見つかった押し間違いの対策 ---------- */
+
+/* 曲一覧: 曲を開くボタンと「⋯」の間を空ける */
+.song-card {
+  gap: 6px;
+  padding-right: 4px;
+}
+
+/* メニューの一覧: 行と行の間を空け、「削除」は他の操作から離す */
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.menu-list button {
+  border-bottom: none;
+  border-radius: 10px;
+  background: var(--bg2);
+}
+
+.menu-list button:active {
+  background: var(--btn-active);
+}
+
+.menu-list button:disabled:active {
+  background: var(--bg2);
+}
+
+.menu-list .danger {
+  margin-top: 12px;
+}
+
+/* iPhone SE など幅の狭い画面: 動画の右の操作ボタンを少し詰めて、画面からはみ出さないようにする */
+@media (max-width: 389px) {
+  .mini-row {
+    gap: 4px;
+  }
+
+  .mini-row .tool-btn {
+    min-width: 34px;
+    padding: 0 4px;
+    font-size: 11px;
+  }
+
+  .src-switch.small button {
+    padding: 0 4px;
+    font-size: 11px;
+  }
+}

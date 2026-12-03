@@ -170,45 +170,9 @@ interface KnownIssue {
 
 const ALL_VPS = VIEWPORTS.map((v) => v.key);
 
-const KNOWN_ISSUES: KnownIssue[] = [
-  {
-    // 曲一覧のカード: 曲を開くボタン（.song-card-main）と「⋯」（.icon-btn）が隙間 0px で接している。
-    // 右端付近を押すと、曲を開くつもりがメニューになる（逆も）。global.css の .song-card に gap が無い
-    id: 'song-card-gap',
-    title: '曲一覧: 曲のカードと「⋯」メニューの間が 0px',
-    viewports: ALL_VPS,
-    state: 'list',
-    reach: loadFixture,
-    match: (v) => v.key.startsWith('hgap|') && v.message.includes('song-card-main'),
-  },
-  {
-    // 小節メニューの下の一覧（.menu-list）: 高さ 50px の行が隙間 0px で縦に並ぶ（区切り線 1px のみ）。
-    // 「ここから範囲を選択…」のすぐ下が「この小節を削除」（元に戻すで取り消せる）
-    id: 'menu-list-rows',
-    title: '小節メニュー: 一覧の行（コピー・挿入・削除など）の上下の間が 0px',
-    viewports: ALL_VPS,
-    state: 'measure-menu',
-    reach: async (page) => {
-      await loadFixture(page);
-      await openSongFromList(page, SYNTH);
-      await openMeasureMenu(page, 1);
-    },
-    match: (v) => v.key.startsWith('vgap|') && v.message.split('(.menu-list)').length === 3,
-  },
-  {
-    // iPhone SE（幅 375px）で動画の曲を入力パッドを開いて表示（動画 200×200 の右に操作を並べる画面）:
-    // 2段目（動画/TAB・A-B・同期）が入りきらず、「同期」ボタンが画面の右に 3px はみ出し、ページが横にずれる
-    id: 'se-mini-overflow',
-    title: 'iPhone SE: 動画の曲で入力パッドを開くと「同期」ボタンが画面の外にはみ出す',
-    viewports: ['iphone-se'],
-    state: 'video-pad',
-    reach: async (page) => {
-      await loadFixture(page);
-      await openVideoSong(page);
-    },
-    match: (v) => v.key === 'overflow',
-  },
-];
+// 見つかった問題は 2026-12 にすべて修正済み（曲一覧の隙間・メニューの行の間隔・iPhone SE のはみ出し）。
+// 新しく見つかって、すぐには直せない問題があれば、ここに追加して test.fail() で残っていることを確認する
+const KNOWN_ISSUES: KnownIssue[] = [];
 
 function knownFor(vpKey: string, stateKey: string): KnownIssue[] {
   return KNOWN_ISSUES.filter((k) => k.state === stateKey && (k.viewports as readonly string[]).includes(vpKey));
