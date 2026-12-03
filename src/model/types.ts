@@ -16,11 +16,36 @@ export type StringCell = Fret | null;
 
 export const MAX_FRET = 24;
 
+/**
+ * 奏法（1つの音に1つまで）。
+ * hammer / pull / slideUp / slideDown は「前の音からこの音へ」（TAB では数字の左に書く）。
+ */
+export type Technique =
+  | 'hammer'
+  | 'pull'
+  | 'slideUp'
+  | 'slideDown'
+  | 'bendHalf'
+  | 'bendFull'
+  | 'release'
+  | 'vibrato'
+  | 'palmMute'
+  | 'harmonic'
+  | 'ghost';
+
+/** null = 奏法なし */
+export type TechCell = Technique | null;
+
 export interface NotesEvent {
   tick: number;
   type: 'notes';
   /** 長さ6。[1弦, 2弦, …, 6弦] */
   strings: StringCell[];
+  /**
+   * 長さ6。各弦の音の奏法（strings と同じ並び）。
+   * フレット番号が入っている弦にだけ付く。1つも無ければ項目ごと省く（schemaVersion 3 から）
+   */
+  techs?: TechCell[];
 }
 
 export interface RestEvent {

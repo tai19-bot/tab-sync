@@ -104,6 +104,19 @@ const STATES: State[] = [
     scroll: '.tab-scroll',
   },
   {
+    key: 'tech-panel',
+    name: '入力パッドの「奏法」を開いている',
+    enter: async (page) => {
+      await page.locator('.pad-controls').getByRole('button', { name: /奏法/ }).click();
+      await expect(page.locator('.tech-grid')).toBeVisible();
+    },
+    leave: async (page) => {
+      await page.locator('.pad-controls').getByRole('button', { name: /数字の入力に戻る/ }).click();
+      await expect(page.locator('.fret-grid')).toBeVisible();
+    },
+    scroll: '.tab-scroll',
+  },
+  {
     key: 'measure-menu',
     name: '小節メニュー（シート）',
     // テンポ変更・セクション名のある小節（「変更を取り消す」「解除」も出る）

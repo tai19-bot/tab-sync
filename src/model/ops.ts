@@ -5,9 +5,10 @@
  * React の再描画も元に戻す履歴も、変わった小節の分だけで済む。
  */
 import { cloneMeasure, createMeasure, emptyStrings } from './song';
+import { canHaveTech, notesEvent } from './technique';
 import { barDurations, cleanTempoMarks, keepTempoAt, roundBpm, tempoAt } from './tempo';
 import { isOnGrid, isValidDivision, lengthOptions, mapDivision, ticksPerBar } from './time';
-import type { Fret, Measure, Song, StringCell, SyncPoint, TabEvent, TimeSig } from './types';
+import type { Fret, Measure, Song, StringCell, SyncPoint, TabEvent, Technique, TimeSig } from './types';
 
 // ---------- 内部ヘルパー ----------
 
@@ -57,7 +58,9 @@ export function setFret(song: Song, mi: number, tick: number, stringIdx: number,
     if (ev?.type === 'notes' && ev.strings[stringIdx] === fret) return m;
     const strings = ev?.type === 'notes' ? ev.strings.slice() : emptyStrings();
     strings[stringIdx] = fret;
-    return { ...m, events: upsertEvent(m.events, { tick, type: 'notes', strings }) };
+    // 数字を変えても奏法はそのまま（× にしたときは消える）
+    const techs = ev?.type === 'notes' ? ev.techs : undefined;
+    return { ...m, events: upsertEvent(m.events, notesEvent(tick, strings, techs)) };
   });
 }
 
@@ -69,7 +72,7 @@ export function clearCell(song: Song, mi: number, tick: number, stringIdx: numbe
     strings[stringIdx] = null;
     const events = isAllEmpty(strings)
       ? removeEventAt(m.events, tick)
-      : upsertEvent(m.events, { tick, type: 'notes', strings });
+      : upsertEvent(m.events, notesEvent(tick, strings, ev.techs));
     return { ...m, events };
   });
 }
@@ -93,7 +96,21 @@ export function setColumn(song: Song, mi: number, tick: number, strings: StringC
     const ev = eventAt(m, tick);
     if (isAllEmpty(strings)) return ev ? { ...m, events: removeEventAt(m.events, tick) } : m;
     if (ev?.type === 'notes' && sameStrings(ev.strings, strings)) return m;
-    return { ...m, events: upsertEvent(m.events, { tick, type: 'notes', strings: strings.slice(0, 6) }) };
+    // 置き換えた後も数字が入っている弦の奏法は残す
+    const techs = ev?.type === 'notes' ? ev.techs : undefined;
+    return { ...m, events: upsertEvent(m.events, notesEvent(tick, strings.slice(0, 6), techs)) };
+  });
+}
+
+/** 音に奏法を付ける（null で外す）。フレット番号が入っていないマスには付けない（同じ曲を返す） */
+export function setTechnique(song: Song, mi: number, tick: number, stringIdx: number, tech: Technique | null): Song {
+  return withMeasure(song, mi, (m) => {
+    const ev = eventAt(m, tick);
+    if (ev?.type !== 'notes' || !canHaveTech(ev.strings[stringIdx])) return m;
+    if ((ev.techs?.[stringIdx] ?? null) === tech) return m;
+    const techs = ev.techs ? ev.techs.slice() : ev.strings.map(() => null);
+    techs[stringIdx] = tech;
+    return { ...m, events: upsertEvent(m.events, notesEvent(tick, ev.strings, techs)) };
   });
 }
 

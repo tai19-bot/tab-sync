@@ -1432,7 +1432,7 @@ input.is-invalid {
 
 .pad-controls {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(8, 1fr);
   gap: 5px;
 }
 
@@ -1536,6 +1536,60 @@ input.is-invalid {
 
 .fret-btn.small-text {
   font-size: 15px;
+}
+
+/* ---------- 奏法（入力パッドの「奏法」で数字の代わりに出す） ---------- */
+
+.tech-panel {
+  margin-top: 10px;
+}
+
+.tech-hint {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--fg2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tech-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px 5px;
+}
+
+.tech-btn {
+  height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.1;
+}
+
+.tech-btn b {
+  font-size: 17px;
+}
+
+.tech-btn small {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.tech-btn:disabled {
+  opacity: 0.4;
+}
+
+.pad.is-compact .tech-panel {
+  margin-top: 6px;
+}
+
+.pad.is-compact .tech-btn {
+  height: 40px;
 }
 
 /* ---------- コード入力パッド ---------- */
@@ -2039,6 +2093,58 @@ input.is-invalid {
   line-height: var(--note-h);
   margin-top: calc((var(--str-h) - var(--note-h)) / 2);
   font-size: var(--note-fs);
+}
+
+/* ---------- 奏法の記号（TAB 譜の上） ---------- */
+
+.tab-view .fret.is-wrap {
+  font-size: calc(var(--note-fs) - 4px);
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+}
+
+.tab-view .fret.is-ghost {
+  color: var(--fg2);
+}
+
+/* h・p・スライド: 前の音とこの音の間（数字の左）に、弦の高さの真ん中で書く */
+.tab-view .tech-mark {
+  position: absolute;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tab-view .tech-mark.is-before {
+  width: 11px;
+  margin-left: -11px;
+  height: var(--str-h);
+  line-height: var(--str-h);
+  font-size: calc(var(--note-fs) - 4px);
+  font-style: italic;
+}
+
+/* ベンド・ビブラート・ミュート: 数字の右上 */
+.tab-view .tech-mark.is-after {
+  height: 13px;
+  line-height: 13px;
+  padding: 0 1px;
+  margin-top: calc((var(--str-h) - var(--note-h)) / 2 - 8px);
+  font-size: calc(var(--note-fs) - 4px);
+  background: var(--seg-bg);
+  border-radius: 3px;
+  z-index: 2;
+}
+
+/* ブリッジミュートが続くところ: 前の音の右上からこの音までの点線 */
+.tab-view .tech-pm-line {
+  position: absolute;
+  height: 0;
+  margin-top: calc((var(--str-h) - var(--note-h)) / 2 - 1px);
+  border-top: 1.5px dashed var(--fg2);
+  pointer-events: none;
 }
 
 .tab-view .cursor-cell {

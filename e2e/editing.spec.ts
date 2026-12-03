@@ -164,3 +164,56 @@ test('小節メニュー: 分割数・テンポ変更・1小節目を1拍（弱�
   await expect(page.locator('.seg[data-mi="0"] .len-mark')).toHaveText('1拍');
   await expect(page.locator('.seg[data-mi="2"] .tempo-mark')).toHaveText('♩=90');
 });
+
+test('奏法: 音に付ける・外す・数字の無いマスには付けられない・再読み込みで残る', async ({ page }) => {
+  await openApp(page);
+  await createSongViaUI(page, { title: '奏法テスト' });
+  const techBtn = page.locator('.pad-controls').getByRole('button', { name: /奏法（/ });
+  const seg = page.locator('.seg[data-mi="0"]');
+
+  // 6弦に 5 → 7
+  await tapCell(page, 0, 0, 5);
+  await pressFret(page, '5');
+  await tapCell(page, 0, 1, 5);
+  await pressFret(page, '7');
+
+  // 7 にハンマリング → 数字の左に「h」。付けたら数字の入力に戻る
+  await tapCell(page, 0, 1, 5);
+  await techBtn.click();
+  await expect(page.locator('.tech-hint')).toContainText('6弦の「7」');
+  await page.locator('.tech-grid').getByRole('button', { name: 'ハンマリング' }).click();
+  await expect(page.locator('.fret-grid')).toBeVisible();
+  await expect(seg.locator('.fret[data-tech="hammer"]')).toHaveText('7');
+  await expect(seg.locator('.tech-mark.is-before')).toHaveText('h');
+
+  // もう一度同じ奏法を押すと外れる
+  await techBtn.click();
+  const hammer = page.locator('.tech-grid').getByRole('button', { name: 'ハンマリング' });
+  await expect(hammer).toHaveClass(/is-current/);
+  await hammer.click();
+  await expect(seg.locator('.fret[data-tech]')).toHaveCount(0);
+  await expect(seg.locator('.tech-mark')).toHaveCount(0);
+
+  // ハーモニクス → <7>
+  await techBtn.click();
+  await page.locator('.tech-grid').getByRole('button', { name: 'ハーモニクス' }).click();
+  await expect(seg.locator('.fret[data-tech="harmonic"]')).toHaveText('<7>');
+
+  // 元に戻す・やり直しも効く
+  await page.locator('.pad-controls').getByRole('button', { name: '元に戻す' }).click();
+  await expect(seg.locator('.fret[data-tech]')).toHaveCount(0);
+  await page.locator('.pad-controls').getByRole('button', { name: 'やり直し' }).click();
+  await expect(seg.locator('.fret[data-tech="harmonic"]')).toHaveText('<7>');
+
+  // 数字の無いマスでは押せない
+  await tapCell(page, 0, 2, 5);
+  await techBtn.click();
+  await expect(page.locator('.tech-hint')).toHaveText('数字の入ったマスを選んでください');
+  await expect(page.locator('.tech-grid').getByRole('button', { name: 'ビブラート' })).toBeDisabled();
+  await page.locator('.pad-controls').getByRole('button', { name: '数字の入力に戻る' }).click();
+
+  // 保存して再読み込みしても残る
+  await waitSaved(page);
+  await page.reload();
+  await expect(page.locator('.seg[data-mi="0"] .fret[data-tech="harmonic"]')).toHaveText('<7>');
+});

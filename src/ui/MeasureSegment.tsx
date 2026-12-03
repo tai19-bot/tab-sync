@@ -1,6 +1,7 @@
-import { memo, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { Fragment, memo, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { displayChord } from '../model/chord';
 import type { Cursor } from '../model/cursor';
+import { TECHNIQUE_INFO, wrapFret } from '../model/technique';
 import { chordSlotTicks, lengthLabel, measureStepTicks, ticksPerBeat } from '../model/time';
 import type { Measure, TimeSig } from '../model/types';
 import { cls, fretText } from './common';
@@ -114,6 +115,20 @@ function MeasureSegmentImpl({
 
   const playX = playBeat !== null ? playBeat * tpBeat : null;
 
+  // ブリッジミュートが同じ弦で続くときは、2つ目からは「PM」を書かずに点線でつなぐ（キー = tick-弦 → 前の音の tick）
+  const pmFrom = new Map<string, number>();
+  const lastOnString: ({ tick: number; pm: boolean } | null)[] = [null, null, null, null, null, null];
+  for (const ev of measure.events) {
+    if (ev.type !== 'notes') continue;
+    ev.strings.forEach((f, si) => {
+      if (typeof f !== 'number') return;
+      const pm = ev.techs?.[si] === 'palmMute';
+      const prev = lastOnString[si];
+      if (pm && prev?.pm && inRange(prev.tick) && inRange(ev.tick)) pmFrom.set(`${ev.tick}-${si}`, prev.tick);
+      lastOnString[si] = { tick: ev.tick, pm };
+    });
+  }
+
   return (
     <div className={cls('seg', selected && 'is-selected', playBeat !== null && 'is-playing')} style={{ width }} data-mi={mi} data-from={fromTick} data-to={toTick}>
       <div className="seg-head">
@@ -181,17 +196,49 @@ function MeasureSegmentImpl({
               休
             </span>
           ) : (
-            ev.strings.map((f, s) =>
-              f === null ? null : (
-                <span
-                  key={`${ev.tick}-${s}`}
-                  className={cls('fret', f === 'x' && 'is-mute', isBand(ev.tick) && 'on-band')}
-                  style={{ left: noteLeft(ev.tick), top: s * STRING_H }}
-                >
-                  {fretText(f)}
-                </span>
-              ),
-            )
+            ev.strings.map((f, s) => {
+              if (f === null) return null;
+              const tech = ev.techs?.[s] ?? null;
+              const info = tech ? TECHNIQUE_INFO[tech] : null;
+              const left = noteLeft(ev.tick);
+              const top = s * STRING_H;
+              const pmPrev = pmFrom.get(`${ev.tick}-${s}`);
+              return (
+                <Fragment key={`${ev.tick}-${s}`}>
+                  <span
+                    className={cls(
+                      'fret',
+                      f === 'x' && 'is-mute',
+                      info?.place === 'wrap' && 'is-wrap',
+                      tech === 'ghost' && 'is-ghost',
+                      isBand(ev.tick) && 'on-band',
+                    )}
+                    style={{ left, top }}
+                    data-tech={tech ?? undefined}
+                  >
+                    {wrapFret(fretText(f), tech)}
+                  </span>
+                  {info?.place === 'before' && (
+                    <span className="tech-mark is-before" style={{ left, top }} aria-hidden="true">
+                      {info.mark}
+                    </span>
+                  )}
+                  {pmPrev !== undefined ? (
+                    <span
+                      className="tech-pm-line"
+                      style={{ left: noteLeft(pmPrev) + NOTE_W, top, width: left - noteLeft(pmPrev) - NOTE_W }}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    info?.place === 'after' && (
+                      <span className="tech-mark is-after" style={{ left: left + NOTE_W - 4, top }} aria-hidden="true">
+                        {info.mark}
+                      </span>
+                    )
+                  )}
+                </Fragment>
+              );
+            })
           ),
         )}
       </div>

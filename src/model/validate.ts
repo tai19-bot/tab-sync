@@ -6,6 +6,7 @@
 import * as z from 'zod/mini';
 import { newId } from './ids';
 import { emptyStrings } from './song';
+import { cleanTechs } from './technique';
 import { CURRENT_SCHEMA, FutureSchemaError, migrateSong } from './migrate';
 import { defaultDivision, isOnGrid, isValidDivision, measureTicks, ticksPerBar } from './time';
 import type { PaletteShape, Song } from './types';
@@ -20,8 +21,11 @@ const stringCell = z.union([intIn(0, 24), z.literal('x'), z.null()]);
 const sixStrings = z.array(stringCell).check(z.length(6));
 const tick = intIn(0, 15);
 
+// 奏法は文字列なら受け付け、知らない値は正規化（cleanTechs）で外す（曲ごと読み込めなくしないため）
+const techCell = z.union([z.string(), z.null()]);
+
 const tabEvent = z.discriminatedUnion('type', [
-  z.object({ tick, type: z.literal('notes'), strings: sixStrings }),
+  z.object({ tick, type: z.literal('notes'), strings: sixStrings, techs: z.optional(z.array(techCell).check(z.length(6))) }),
   z.object({ tick, type: z.literal('rest') }),
 ]);
 
@@ -85,7 +89,13 @@ export function normalizeSong(input: Song): Song {
     const seen = new Set<number>();
     const events = m.events
       .filter((e) => e.tick < bar && isOnGrid(ts, division, e.tick) && !seen.has(e.tick) && seen.add(e.tick))
-      .map((e) => (e.type === 'notes' ? { ...e, strings: e.strings.length === 6 ? e.strings : emptyStrings() } : e))
+      .map((e) => {
+        if (e.type !== 'notes') return e;
+        const strings = e.strings.length === 6 ? e.strings : emptyStrings();
+        const { techs: raw, ...rest } = e;
+        const techs = cleanTechs(strings, raw);
+        return techs ? { ...rest, strings, techs } : { ...rest, strings };
+      })
       .sort((a, b) => a.tick - b.tick);
     const chords = m.chords.filter((c) => c.tick < bar && c.name.trim() !== '').sort((a, b) => a.tick - b.tick);
     return { ...m, division, events, chords };

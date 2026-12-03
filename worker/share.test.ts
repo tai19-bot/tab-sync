@@ -207,7 +207,7 @@ describe('共有API: 検証', () => {
     expect(env.SHARES.data.size).toBe(0);
   });
 
-  it('正規化と形式の更新を通してから保存する（v1 の曲は v2 になり、同期ポイントのテンポは小節へ移る）', async () => {
+  it('正規化と形式の更新を通してから保存する（v1 の曲は今の版になり、同期ポイントのテンポは小節へ移る）', async () => {
     const env = makeEnv();
     const base = song({ bpm: 120 }, 6);
     const ids = base.measures.map((m) => m.id);
@@ -224,7 +224,6 @@ describe('共有API: 検証', () => {
     const { id } = await create(env, v1 as Song);
     const rec = stored(env, id);
     expect(rec.song.schemaVersion).toBe(CURRENT_SCHEMA);
-    expect(rec.song.schemaVersion).toBe(2);
     expect(rec.song.syncPoints.every((p) => !('bpm' in p))).toBe(true);
     expect(rec.song.measures[2].bpm).toBe(90);
     expect(rec.song.measures[1].chords).toEqual([]);

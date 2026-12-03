@@ -32,6 +32,7 @@ import {
   setMeasureTempo,
   setSection,
   setStartTempo,
+  setTechnique,
   withSourceTempo,
   toggleRest,
   updateInfo,
@@ -39,7 +40,8 @@ import {
 } from '../model/ops';
 import { nudgeSyncPoint, removeSyncPoint, setSyncPoint } from '../model/syncOps';
 import { BPM_MAX, BPM_MIN } from '../model/tempo';
-import type { Fret, Measure, PaletteShape, Song, TimeSig } from '../model/types';
+import { canHaveTech, techAt } from '../model/technique';
+import type { Fret, Measure, PaletteShape, Song, Technique, TimeSig } from '../model/types';
 import { getKV, putSong, setKV } from '../storage/db';
 import { upsertInMemory } from './library';
 import { useSettings } from './settings';
@@ -318,6 +320,19 @@ export function inputRest(): void {
     if (mv.needsAppend) next = appendMeasures(next, 1);
     return { song: next, cursor: mv.cursor };
   });
+}
+
+/**
+ * カーソルの音に奏法を付ける。同じ奏法が付いていれば外す（null で外す）。
+ * 数字の入っていないマスには付けない（false を返す）
+ */
+export function toggleTechnique(tech: Technique | null): boolean {
+  const { song, cursor } = get();
+  const m = song?.measures[cursor.mi];
+  if (!m || !canHaveTech(cellAt(m, cursor.tick, cursor.string))) return false;
+  const now = techAt(m, cursor.tick, cursor.string);
+  commit((s, c) => ({ song: setTechnique(s, c.mi, c.tick, c.string, tech === now ? null : tech) }));
+  return true;
 }
 
 /** そのマスを消す。既に空なら、その列（6弦分・休符）をまとめて消す */

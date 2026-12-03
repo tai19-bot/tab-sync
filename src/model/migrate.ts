@@ -41,7 +41,7 @@ export function migrateLegacyTempo(song: Song): Song {
 }
 
 /** 今の形式の版 */
-export const CURRENT_SCHEMA = 2;
+export const CURRENT_SCHEMA = 3;
 
 type Migration = (song: Song) => Song;
 
@@ -49,6 +49,10 @@ type Migration = (song: Song) => Song;
 const MIGRATIONS: Record<number, Migration> = {
   // v1 → v2: 同期ポイントごとのテンポ（古い形式）を、小節ごとのテンポ変更にする
   1: (song) => ({ ...migrateLegacyTempo(song), schemaVersion: 2 }),
+  // v2 → v3: 音に奏法（NotesEvent.techs）を付けられるようにした。データの変換は無い。
+  // 版を上げるのは、奏法を知らない古いアプリが曲を開いたとき、奏法を黙って消して保存しないようにするため
+  // （古いアプリは新しい版の曲を開かず「アプリを更新してください」と出す）
+  2: (song) => ({ ...song, schemaVersion: 3 }),
 };
 
 export class FutureSchemaError extends Error {
