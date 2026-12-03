@@ -1,5 +1,6 @@
 import { MAX_FRET_OPTIONS, updateSettings, useSettings } from '../state/settings';
 import { Segmented, Sheet, formatDate } from './common';
+import { StorageStatusField } from './InstallGuide';
 
 interface Props {
   open: boolean;
@@ -98,6 +99,7 @@ export function SettingsSheet({ open, onClose, onExportAll, onImport }: Props) {
           onChange={(v) => updateSettings({ advanceMode: v })}
         />
       </div>
+      <StorageStatusField />
       {onExportAll && onImport && (
         <div className="field">
           <label>バックアップ</label>

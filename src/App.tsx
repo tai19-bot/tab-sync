@@ -5,6 +5,7 @@ import { loadSettings, useSettings } from './state/settings';
 import { requestPersistentStorage } from './storage/db';
 import { Toast } from './ui/common';
 import { ErrorBoundary } from './ui/ErrorBoundary';
+import { UpdatePrompt } from './ui/UpdatePrompt';
 import { useRoute } from './ui/router';
 import { SongListPage } from './ui/SongListPage';
 import { SongPage } from './ui/SongPage';
@@ -41,6 +42,7 @@ export function App() {
   return (
     <>
       <ErrorBoundary>{body}</ErrorBoundary>
+      <UpdatePrompt />
       <Toast />
     </>
   );

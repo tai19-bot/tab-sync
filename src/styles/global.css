@@ -2140,3 +2140,62 @@ input.is-invalid {
   font-size: 10px;
   padding: 0 4px;
 }
+
+/* ---------- PWA: 更新のお知らせ・ホーム画面への追加・保存の状態 ---------- */
+
+.update-banner {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 56px);
+  left: 8px;
+  right: 8px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.update-banner span {
+  flex: 1;
+}
+
+.notice .btn.small + .btn.small {
+  margin-left: -4px;
+}
+
+.install-steps {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+  line-height: 1.8;
+  font-size: 15px;
+}
+
+.status-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--bg2);
+}
+
+.status-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.status-list > div + div {
+  border-top: 1px solid var(--bg);
+}
+
+.status-list span {
+  color: var(--fg2);
+}

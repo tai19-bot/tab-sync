@@ -7,6 +7,7 @@ import { mergePalette, updateSettings, useSettings } from '../state/settings';
 import { showToast } from '../state/toast';
 import { backupFileName, deliverJson, makeBackup } from '../storage/backup';
 import { Sheet, formatDate } from './common';
+import { InstallHint } from './InstallGuide';
 import { SettingsSheet } from './SettingsSheet';
 import { navigate } from './router';
 import { SongInfoSheet } from './SongInfoSheet';
@@ -71,6 +72,7 @@ export function SongListPage() {
       </header>
 
       <main className="list-scroll">
+        <InstallHint />
         {remind && (
           <div className="notice">
             <span>

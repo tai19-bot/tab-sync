@@ -125,5 +125,7 @@ export interface AppSettings {
   playbackHideControls: boolean;
   /** 再生中（入力パッドを閉じているとき）は、TAB 譜を詰めて多くの小節を表示する */
   playbackDense: boolean;
+  /** 「ホーム画面に追加」の案内を閉じた */
+  installHintDismissed?: boolean;
   lastBackupAt?: number;
 }
