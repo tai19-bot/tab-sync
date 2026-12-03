@@ -1,0 +1,26 @@
+# main に送る（push）たび・プルリクエストのたびに、型チェック・単体テスト・ビルドを自動で行う。
+# 失敗したら GitHub の画面に赤い × が付く。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 型チェック
+        run: npx tsc --noEmit
+      - name: 単体テスト
+        run: npm test
+      - name: ビルド
+        run: npm run build

@@ -85,3 +85,18 @@ npm.cmd run deploy:preview
 - ホーム画面のアプリと Safari のタブは **保存場所が別**。Safari で作った曲は
   ホーム画面のアプリには出てこないので、移すときは 設定 → 全曲を書き出す → 読み込む。
 - 定期的に「全曲を書き出す」でバックアップを取る（7日以上空くと一覧に通知が出る）。
+
+## 4. GitHub と自動テスト・自動デプロイ
+
+コードは GitHub の非公開リポジトリに置く（曲のデータは含まない。データは各端末の中だけ）。
+
+- **自動テスト（GitHub Actions）**: `main` に送る（push）たびに、型チェック・単体テスト・ビルドが自動で走る
+  （`.github/workflows/ci.yml`）。結果は GitHub のリポジトリ画面の「Actions」タブで見られる。
+- **自動デプロイ（Cloudflare Workers Builds）**: 設定すると、`main` に送るたびに Cloudflare が自動でテスト→ビルド→公開する。
+  設定はブラウザで1回だけ:
+  1. Cloudflare ダッシュボード → Workers & Pages → `tab-sync` → Settings → Builds → **Connect**
+  2. GitHub を選んで許可し、リポジトリ `tab-sync` を選ぶ
+  3. Build command: `npm test && npm run build` / Deploy command: `npx wrangler deploy` / ブランチ: `main`
+  4. 保存。以後は手元で `npm.cmd run deploy` をしなくても、送れば公開される（手元からのデプロイも引き続き使える）
+
+テストが失敗したときは公開されない（Build command の `npm test` で止まる）。
