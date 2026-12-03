@@ -57,5 +57,5 @@
   連動共有の即時反映（Durable Object の WebSocket）、
   自分の端末どうしの同期（`/api/sync`、Durable Object `SyncSpace`・migration v2。同期リンク `/sync#<id>.<合言葉>` でつなぐ・
   選んだ曲だけ・削除は30日のごみ箱・消すより直すほうを優先。アプリ側は `src/sync/`）
-- 未: 同期リンクの QR コード表示、サーバーに残している以前の版（1曲5つまで）を戻す画面
+  同期リンクの QR コード（qrcode-generator を表示するときだけ読み込む）、同期の以前の版（1曲5つまで）に戻す画面
 - 保留: 五線譜表示（alphaTab）、Preact への置き換え

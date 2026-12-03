@@ -876,6 +876,26 @@ export async function restoreFromTrash(entry: api.SyncEntry): Promise<void> {
   if (S().ops[entry.songId]?.kind === 'restore') showToast('サーバーにつながったら、ごみ箱から戻します', 4000);
 }
 
+/** 同期している曲の、サーバーに残っている以前の版（新しい順） */
+export async function listSyncHistory(songId: string): Promise<api.SyncHistoryItem[]> {
+  return api.fetchHistory(requireGroup(), songId);
+}
+
+/**
+ * 以前の版に戻す。先にこの端末の送っていない変更を送ってから（今の内容もサーバーの「以前の版」に残る）、
+ * 以前の版の内容をこの曲にして、ほかの端末へも送る
+ */
+export async function restoreSyncVersion(songId: string, version: number): Promise<void> {
+  const group = requireGroup();
+  const old = await api.fetchHistorySong(group, songId, version);
+  const content = parseRemote(songId, old.song);
+  await syncSong(songId);
+  const local = currentLocal(songId);
+  if (!local) throw new Error('この端末にその曲がありません');
+  await applyLocal(asLocal(content, local));
+  await syncSong(songId);
+}
+
 /** この曲をほかの端末と同期しているか */
 export function isSyncedSong(songId: string): boolean {
   return !!S().group && !!S().songs[songId];

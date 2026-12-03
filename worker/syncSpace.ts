@@ -13,7 +13,7 @@
  *   meta                   … SyncMeta（グループの版 spaceVersion・合言葉の SHA-256・ごみ箱の索引）
  *   entry:<曲id>           … StoredEntry（目録1曲分 SyncEntry + 以前の版の一覧）
  *   song:<曲id>            … その曲の今の版（曲の id は <曲id> と同じ）
- *   hist:<曲id>:<版>       … 上書きされた以前の版（新しい方から MAX_SONG_HISTORY 件。今は読み出す API は無い。
+ *   hist:<曲id>:<版>       … 上書きされた以前の版（新しい方から MAX_SONG_HISTORY 件。GET …/history で読める。
  *                            上書きで消えた内容をサーバー側で取り戻せるように残している）
  * 関係するキーは1回の put（＋同じ瞬間の delete）でまとめて書く（途中で止まっても食い違わない）。
  *
@@ -29,6 +29,8 @@ import type {
   SyncEntry,
   SyncEvent,
   SyncIndexResponse,
+  SyncHistoryListResponse,
+  SyncHistorySongResponse,
   SyncSongConflictResponse,
   SyncSongResponse,
   SyncSongStatus,
@@ -108,13 +110,17 @@ export type SyncCommand =
   | { op: 'getSong'; tokenHash: string; songId: string }
   | { op: 'put'; tokenHash: string; songId: string; body: LiveBody }
   | { op: 'delete'; tokenHash: string; songId: string; mode: string | null }
-  | { op: 'restore'; tokenHash: string; songId: string };
+  | { op: 'restore'; tokenHash: string; songId: string }
+  | { op: 'history'; tokenHash: string; songId: string }
+  | { op: 'historyItem'; tokenHash: string; songId: string; version: number | null };
 
 /** Durable Object が返す本文（そのまま API の応答の本文になる） */
 export type SyncResponseBody =
   | SyncSpaceStatus
   | SyncIndexResponse
   | SyncSongResponse
+  | SyncHistoryListResponse
+  | SyncHistorySongResponse
   | SyncSongStatus
   | SyncSongConflictResponse
   | ErrorResponse;
@@ -224,6 +230,10 @@ export class SyncSpaceCore {
         return this.remove(meta, command.songId, command.mode);
       case 'restore':
         return this.restore(meta, command.songId);
+      case 'history':
+        return this.history(command.songId);
+      case 'historyItem':
+        return this.historyItem(command.songId, command.version);
       default:
         throw new HttpError(400, 'この操作には対応していません。');
     }
@@ -287,6 +297,24 @@ export class SyncSpaceCore {
     const song = await this.storage.get<Song>(songKey(stored.songId));
     if (!song) throw new Error(`sync space: song ${stored.songId} is missing`);
     return song;
+  }
+
+  /** 以前の版の一覧（新しい順。ごみ箱の曲も読める） */
+  private async history(songId: string): Promise<SyncResult<SyncHistoryListResponse>> {
+    const stored = await this.storage.get<StoredEntry>(entryKey(songId));
+    if (!stored) throw notFoundSong();
+    return { status: 200, body: { items: stored.history.map(({ version, savedAt }) => ({ version, savedAt })) } };
+  }
+
+  private async historyItem(songId: string, version: number | null): Promise<SyncResult<SyncHistorySongResponse>> {
+    const stored = await this.storage.get<StoredEntry>(entryKey(songId));
+    if (!stored) throw notFoundSong();
+    const item = stored.history.find((h) => h.version === version);
+    const song = item ? await this.storage.get<Song>(histKey(songId, item.version)) : undefined;
+    if (!item || !song) {
+      throw new HttpError(404, `その版は見つかりません（以前の版は新しい方から${MAX_SONG_HISTORY}つまで残ります）。`);
+    }
+    return { status: 200, body: { version: item.version, savedAt: item.savedAt, song } };
   }
 
   /** ごみ箱の曲も読める */

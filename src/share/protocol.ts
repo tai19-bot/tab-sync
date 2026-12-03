@@ -134,6 +134,8 @@ export interface HistorySongResponse extends HistoryItem {
 //   DELETE /api/sync/:id/songs/:songId?mode=trash      → 200 SyncSpaceStatus（ごみ箱へ。30日後に消える）
 //   DELETE /api/sync/:id/songs/:songId?mode=unlink     → 200 SyncSpaceStatus（同期をやめる。どの端末の曲も残る）
 //   POST   /api/sync/:id/songs/:songId/restore         → 200 SyncSongStatus（ごみ箱から戻す）
+//   GET    /api/sync/:id/songs/:songId/history         → 200 SyncHistoryListResponse（上書きされた以前の版。新しい順に最大5つ）
+//   GET    /api/sync/:id/songs/:songId/history/:版     → 200 SyncHistorySongResponse
 //   GET    /api/sync/:id/ws（WebSocket）               → 101。目録が変わるたびに SyncEvent を送る
 //
 // 失敗のとき（本文はどれも ErrorResponse）:
@@ -196,6 +198,23 @@ export interface SyncSongStatus extends SyncSpaceStatus {
 
 /** PUT → 409（ほかの端末が先に更新した・新しく足そうとした曲が既にある）。今の内容を返す */
 export interface SyncSongConflictResponse extends SyncSongResponse, ErrorResponse {}
+
+/** 同期している曲の、以前の版1つ分（上書きされた時点の内容） */
+export interface SyncHistoryItem {
+  version: number;
+  /** その版が保存された日時 */
+  savedAt: number;
+}
+
+/** GET /api/sync/:id/songs/:songId/history → 200（新しい順） */
+export interface SyncHistoryListResponse {
+  items: SyncHistoryItem[];
+}
+
+/** GET /api/sync/:id/songs/:songId/history/:版 → 200 */
+export interface SyncHistorySongResponse extends SyncHistoryItem {
+  song: Song;
+}
 
 /** GET /api/sync/:id/ws で届く知らせ（受け取ったら GET ?since= で目録を取り込む） */
 export type SyncEvent = { type: 'changed'; spaceVersion: number };

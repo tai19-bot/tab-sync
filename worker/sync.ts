@@ -10,6 +10,8 @@
  *   PUT    /api/sync/:id/songs/:songId  { song, baseVersion } → 200 SyncSongStatus / 409 SyncSongConflictResponse
  *   DELETE /api/sync/:id/songs/:songId?mode=trash|unlink → 200 { spaceVersion }
  *   POST   /api/sync/:id/songs/:songId/restore         → 200 SyncSongStatus
+ *   GET    /api/sync/:id/songs/:songId/history         → 200 SyncHistoryListResponse
+ *   GET    /api/sync/:id/songs/:songId/history/:版     → 200 SyncHistorySongResponse
  *   GET    /api/sync/:id/ws（WebSocket）               → 101。目録が変わるたびに SyncEvent を送る
  *
  * 合言葉は作成時に一度だけ返し、サーバーには SHA-256 だけを保存する。作成以外はすべて合言葉が要る:
@@ -57,6 +59,8 @@ const SPACE_PATH = /^\/api\/sync\/([^/]+)$/;
 const WS_PATH = /^\/api\/sync\/([^/]+)\/ws$/;
 /** /api/sync/:id/songs/:songId、/api/sync/:id/songs/:songId/restore */
 const SONG_PATH = /^\/api\/sync\/([^/]+)\/songs\/([^/]+)(\/restore)?$/;
+/** /api/sync/:id/songs/:songId/history、…/history/:版 */
+const HISTORY_PATH = /^\/api\/sync\/([^/]+)\/songs\/([^/]+)\/history(?:\/([^/]+))?$/;
 /** 曲の id（端末で作る UUID。念のため少し広めに受け付ける） */
 const SONG_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const VERSION_PATTERN = /^[1-9][0-9]{0,14}$/;
@@ -164,6 +168,18 @@ export async function handleSync(request: Request, env: SyncEnv): Promise<Respon
       const tokenHash = await requireTokenHash(request);
       if (!isShareId(space[1])) throw notFoundSpace();
       return await callSpace(env, space[1], { op: 'index', tokenHash, since: parseVersion(url.searchParams.get('since')) });
+    }
+
+    const hist = HISTORY_PATH.exec(url.pathname);
+    if (hist) {
+      // 以前の版（読むだけなので Origin・回数制限は見ない）
+      if (method !== 'GET') throw methodNotAllowed('GET');
+      const tokenHash = await requireTokenHash(request);
+      const [, hid, hSongId, versionText] = hist;
+      if (!isShareId(hid)) throw notFoundSpace();
+      if (!isSongId(hSongId)) throw notFoundSong();
+      if (versionText === undefined) return await callSpace(env, hid, { op: 'history', tokenHash, songId: hSongId });
+      return await callSpace(env, hid, { op: 'historyItem', tokenHash, songId: hSongId, version: parseVersion(versionText) });
     }
 
     const song = SONG_PATH.exec(url.pathname);

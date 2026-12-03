@@ -17,7 +17,7 @@ import { useLibrary } from '../state/library';
 import { canEdit, useLive, useLiveSync, type SyncStatus } from '../share/live';
 import { useShares } from '../share/shares';
 import { useDeviceSync } from '../sync/deviceSync';
-import { DeviceSyncSheet, SongSyncToggle } from './DeviceSyncSheet';
+import { DeviceSyncSheet, SongSyncToggle, SyncHistorySheet } from './DeviceSyncSheet';
 import { ChordPad } from './ChordPad';
 import { cls, Sheet } from './common';
 import { FretPad } from './FretPad';
@@ -62,6 +62,7 @@ export function SongPage({ id }: { id: string }) {
   const deviceStatus = useDeviceSync((st) => st.status[id] ?? 'synced');
   /** 端末どうしの同期のシート（song = この曲の「ほかの端末と同期」から開いた → 始めたらこの曲も同期する） */
   const [syncSheet, setSyncSheet] = useState<'song' | 'plain' | null>(null);
+  const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   const layout = useSongLayout(!!song?.youtube, padMode, selection);
   const { landscape, horizontal, compactPad, focus } = layout;
 
@@ -233,6 +234,16 @@ export function SongPage({ id }: { id: string }) {
               }}
             />
           )}
+          {!readOnly && synced && (
+            <button
+              onClick={() => {
+                setSongMenu(false);
+                setSyncHistoryOpen(true);
+              }}
+            >
+              以前の版に戻す（同期）
+            </button>
+          )}
           <button onClick={() => void exportSongs([song], false)}>この曲をJSONで書き出す</button>
           <button
             onClick={() => {
@@ -252,6 +263,7 @@ export function SongPage({ id }: { id: string }) {
           setSyncSheet('plain');
         }}
       />
+      <SyncHistorySheet open={syncHistoryOpen} song={song} onClose={() => setSyncHistoryOpen(false)} />
       <DeviceSyncSheet open={syncSheet !== null} song={syncSheet === 'song' ? song : undefined} onClose={() => setSyncSheet(null)} />
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} song={song} />
     </SongScaffold>

@@ -1253,3 +1253,48 @@ describe('即時反映（WebSocket）', () => {
     expect(websocketToken(new Request(ORIGIN))).toBeNull();
   });
 });
+
+describe('同期: 以前の版', () => {
+  it('上書きされた版を新しい順に一覧でき、中身を読める（最大5つ）', async () => {
+    const env = makeEnv();
+    const space = await create(env);
+    const s = song();
+    await putOk(env, space, { ...s, title: 'v1' }, 0);
+    for (let v = 1; v <= 6; v++) await putOk(env, space, { ...s, title: `v${v + 1}` }, v);
+    const list = await handleSync(req('GET', songPath(space, s.id, '/history'), { token: space.token }), env);
+    expect(list.status).toBe(200);
+    const { items } = (await list.json()) as { items: { version: number; savedAt: number }[] };
+    expect(items.map((i) => i.version)).toEqual([6, 5, 4, 3, 2]);
+    const one = await handleSync(req('GET', songPath(space, s.id, '/history/4'), { token: space.token }), env);
+    expect(one.status).toBe(200);
+    const body = (await one.json()) as { version: number; song: Song };
+    expect(body.version).toBe(4);
+    expect(body.song.title).toBe('v4');
+    expect(body.song.id).toBe(s.id);
+  });
+
+  it('残っていない版・形の違う版は 404、合言葉なしは 401、違う合言葉は 404、GET 以外は 405', async () => {
+    const env = makeEnv();
+    const space = await create(env);
+    const s = song();
+    await putOk(env, space, s, 0);
+    await putOk(env, space, { ...s, title: '2' }, 1);
+    const get = (path: string, token?: string) => handleSync(req('GET', songPath(space, s.id, path), { token }), env);
+    expect((await get('/history/9', space.token)).status).toBe(404);
+    expect((await get('/history/abc', space.token)).status).toBe(404);
+    expect((await get('/history')).status).toBe(401);
+    expect((await get('/history', 'x'.repeat(43))).status).toBe(404);
+    expect((await handleSync(req('POST', songPath(space, s.id, '/history'), { token: space.token }), env)).status).toBe(405);
+    const unknown = await handleSync(req('GET', songPath(space, 'no-such-song', '/history'), { token: space.token }), env);
+    expect(unknown.status).toBe(404);
+  });
+
+  it('まだ上書きされていない曲は空の一覧', async () => {
+    const env = makeEnv();
+    const space = await create(env);
+    const s = song();
+    await putOk(env, space, s, 0);
+    const res = await handleSync(req('GET', songPath(space, s.id, '/history'), { token: space.token }), env);
+    expect(await res.json()).toEqual({ items: [] });
+  });
+});

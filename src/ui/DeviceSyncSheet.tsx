@@ -8,7 +8,9 @@ import {
   enableSong,
   GONE_MESSAGE,
   leaveGroup,
+  listSyncHistory,
   restoreFromTrash,
+  restoreSyncVersion,
   startGroup,
   syncDevices,
   syncLinkOf,
@@ -16,6 +18,7 @@ import {
 } from '../sync/deviceSync';
 import { formatDate, Sheet } from './common';
 import { openSyncLink } from './router';
+import type { SyncHistoryItem } from '../share/protocol';
 
 async function copyText(text: string): Promise<void> {
   try {
@@ -54,6 +57,7 @@ export function DeviceSyncSheet({ open, onClose, song }: { open: boolean; onClos
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [linkText, setLinkText] = useState('');
+  const [showQr, setShowQr] = useState(false);
 
   // 開いたときに最新の状態（ごみ箱など）を読む
   useEffect(() => {
@@ -76,6 +80,7 @@ export function DeviceSyncSheet({ open, onClose, song }: { open: boolean; onClos
   const close = () => {
     setError(null);
     setLinkText('');
+    setShowQr(false);
     onClose();
   };
 
@@ -163,6 +168,21 @@ export function DeviceSyncSheet({ open, onClose, song }: { open: boolean; onClos
                   コピー
                 </button>
               </div>
+              {showQr ? (
+                <>
+                  <SyncQr url={syncLinkOf(group)} />
+                  <p className="field-hint">
+                    ほかの端末のカメラでこのQRコードを読み取ってください。まわりの人に見られないところで使い、終わったら隠してください。
+                  </p>
+                  <button className="btn block" onClick={() => setShowQr(false)}>
+                    QRコードを隠す
+                  </button>
+                </>
+              ) : (
+                <button className="btn block" onClick={() => setShowQr(true)}>
+                  QRコードを表示
+                </button>
+              )}
               <p className="field-hint">ほかの端末でこのリンクを開き、「この端末をつなぐ」を押すとつながります。</p>
               <p className="share-status" role={conn === 'gone' ? 'alert' : undefined}>
                 {conn === 'gone'
@@ -299,5 +319,103 @@ export function SongSyncToggle({ song, onNeedSetup }: { song: Song; onNeedSetup:
       <span>ほかの端末と同期</span>
       <span className={on ? 'switch-pill is-on' : 'switch-pill'}>{busy ? '…' : on ? 'オン' : 'オフ'}</span>
     </button>
+  );
+}
+
+/**
+ * 同期している曲の「以前の版」（サーバーに、上書きされた版が新しい方から5つ残っている）。
+ * 選んだ版に戻すと、今の内容も以前の版に残り、ほかの端末にも反映される
+ */
+export function SyncHistorySheet({ open, song, onClose }: { open: boolean; song: Song; onClose: () => void }) {
+  const [items, setItems] = useState<SyncHistoryItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setItems(null);
+    setError(null);
+    listSyncHistory(song.id)
+      .then((r) => alive && setItems(r))
+      .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [open, song.id]);
+
+  const restore = async (h: SyncHistoryItem) => {
+    if (!window.confirm(`${formatDate(h.savedAt)} の版に戻しますか？
+今の内容も「以前の版」に残るので、あとで戻せます。ほかの端末にも反映されます。`)) return;
+    setBusy(true);
+    try {
+      await restoreSyncVersion(song.id, h.version);
+      showToast('以前の版に戻しました', 3000);
+      onClose();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 6000);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} title="以前の版（同期）" onClose={onClose}>
+      <div className="history-list">
+        <p className="field-hint">ほかの端末とそろえた内容のうち、上書きされた版が新しい方から5つ残っています。</p>
+        {error && (
+          <p className="field-hint" role="alert">
+            {error}
+          </p>
+        )}
+        {!error && items === null && <p className="field-hint">読み込み中…</p>}
+        {items?.length === 0 && <p className="field-hint">まだ以前の版はありません（直して同期すると残ります）。</p>}
+        {items?.map((h) => (
+          <button key={h.version} className="history-item" disabled={busy} onClick={() => void restore(h)}>
+            {formatDate(h.savedAt)}
+            <small>この版に戻す</small>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * 同期リンクの QR コード（ほかの端末のカメラで読み取る）。
+ * QR を作るライブラリは、表示するときだけ読み込む（ふだんのアプリを重くしないため）
+ */
+function SyncQr({ url }: { url: string }) {
+  const [qr, setQr] = useState<{ size: number; path: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    import('qrcode-generator')
+      .then(({ default: qrcode }) => {
+        const q = qrcode(0, 'M');
+        q.addData(url);
+        q.make();
+        const n = q.getModuleCount();
+        let path = '';
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) path += `M${c} ${r}h1v1h-1z`;
+        if (alive) setQr({ size: n, path });
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+
+  if (failed) return <p className="field-error">QRコードを作れませんでした。リンクを「送る」かコピーしてください。</p>;
+  if (!qr) return <p className="field-hint">QRコードを作っています…</p>;
+  // まわりに4マスの余白（読み取りに必要）。背景は画面の色に関係なく白
+  const m = 4;
+  const v = qr.size + m * 2;
+  return (
+    <svg className="sync-qr" viewBox={`${-m} ${-m} ${v} ${v}`} role="img" aria-label="同期リンクのQRコード" shapeRendering="crispEdges">
+      <rect x={-m} y={-m} width={v} height={v} fill="#fff" />
+      <path d={qr.path} fill="#000" />
+    </svg>
   );
 }

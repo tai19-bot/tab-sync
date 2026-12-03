@@ -256,3 +256,57 @@ test('つなぐリンクが違う・形が違うときは、つながずに知�
   await page.getByRole('button', { name: '曲一覧へ', exact: true }).first().click();
   await expect(page.locator('.fab')).toBeVisible();
 });
+
+test('以前の版に戻す（同期）: 選んだ版の内容になり、ほかの端末にも入る。戻す前の内容も以前の版に残る', async ({ page, browser }, testInfo) => {
+  test.setTimeout(120_000);
+  const { store, other } = await setUpTwoDevices(page, browser, testInfo, '版を戻す曲');
+
+  // 1台目で2回直す（3 → 7 → 9）。サーバーには 3 と 7 の版が以前の版として残る
+  await openSongFromList(page, '版を戻す曲');
+  for (const f of ['7', '9']) {
+    await tapCell(page, 0, 0, 5);
+    await pressFret(page, f);
+    await expect.poll(() => storedSong(store)?.version, { timeout: 10_000 }).toBe(f === '7' ? 2 : 3);
+  }
+  expect(await fretsIn(page, 0)).toEqual([{ cell: 0, string: 5, text: '9' }]);
+
+  // 以前の版の一覧 → いちばん古い版（3 が入っていた版）に戻す
+  await page.getByRole('button', { name: '曲のメニュー' }).click();
+  await page.getByRole('button', { name: '以前の版に戻す（同期）' }).click();
+  const sheet = page.getByRole('dialog', { name: '以前の版（同期）' });
+  const items = sheet.locator('.history-item');
+  await expect(items).toHaveCount(2);
+  page.once('dialog', (d) => void d.accept());
+  await items.last().click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => fretsIn(page, 0)).toEqual([{ cell: 0, string: 5, text: '3' }]);
+
+  // サーバーとほかの端末にも入る。戻す前の内容（9）も以前の版に残る
+  await expect.poll(() => storedSong(store)?.version, { timeout: 10_000 }).toBe(4);
+  expect(storedSong(store)!.history!.map((h) => h.version)).toEqual([3, 2, 1]);
+  await openSongFromList(other, '版を戻す曲');
+  await expect.poll(() => fretsIn(other, 0), { timeout: 10_000 }).toEqual([{ cell: 0, string: 5, text: '3' }]);
+  await other.context().close();
+});
+
+test('同期リンクの QR コード: 押したときだけ表示し、隠せる', async ({ page }) => {
+  const store: SyncStore = new Map();
+  await fakeSyncApi(page, store);
+  await openApp(page);
+  const link = await startSync(page);
+  const sheet = await openSyncSheet(page);
+  const qr = sheet.getByRole('img', { name: '同期リンクのQRコード' });
+  await expect(qr).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'QRコードを表示' }).click();
+  await expect(qr).toBeVisible();
+  // 黒いマスがある（中身のある QR になっている）
+  expect((await qr.locator('path').getAttribute('d'))!.length).toBeGreaterThan(1000);
+  await sheet.getByRole('button', { name: 'QRコードを隠す' }).click();
+  await expect(qr).toHaveCount(0);
+  // 閉じて開き直すと隠れている
+  await sheet.getByRole('button', { name: 'QRコードを表示' }).click();
+  await closeSheet(page);
+  await openSyncSheet(page);
+  await expect(qr).toHaveCount(0);
+  expect(link).toContain('/sync#');
+});

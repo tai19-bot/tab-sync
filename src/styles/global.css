@@ -2416,6 +2416,14 @@ input.is-invalid {
   font-size: 13px;
 }
 
+.sync-qr {
+  display: block;
+  width: min(240px, 70vw);
+  height: auto;
+  margin: 4px auto;
+  border-radius: 8px;
+}
+
 .history-list {
   display: flex;
   flex-direction: column;

@@ -471,6 +471,8 @@ export interface StoredSyncSong {
   title: string;
   deletedAt?: number;
   song: unknown;
+  /** 上書きされた以前の版（新しい順、5つまで） */
+  history?: { version: number; savedAt: number; song: unknown }[];
 }
 
 export interface StoredSyncSpace {
@@ -529,9 +531,11 @@ export async function fakeSyncApi(target: Page | BrowserContext, store: SyncStor
     const url = new URL(req.url());
     const json = (status: number, body: unknown) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    const m = /^\/api\/sync(?:\/([A-Za-z0-9]+)(?:\/songs\/([A-Za-z0-9-]+)(\/restore)?)?)?$/.exec(url.pathname);
+    const m = /^\/api\/sync(?:\/([A-Za-z0-9]+)(?:\/songs\/([A-Za-z0-9-]+)(\/restore|\/history(?:\/(\d+))?)?)?)?$/.exec(url.pathname);
     if (!m) return json(404, { error: 'そのAPIはありません。' });
-    const [, id, songId, restore] = m;
+    const [, id, songId, suffix, histVersion] = m;
+    const restore = suffix === '/restore';
+    const history = suffix?.startsWith('/history');
     const method = req.method();
 
     if (!id) {
@@ -557,6 +561,14 @@ export async function fakeSyncApi(target: Page | BrowserContext, store: SyncStor
     const notSynced = () => json(404, { error: 'その曲は同期されていません（同期をやめたか、ごみ箱から消えました）。' });
     const status = (s: StoredSyncSong) => ({ spaceVersion: space.spaceVersion, songId, version: s.version, updatedAt: s.updatedAt });
 
+    if (history) {
+      if (method !== 'GET') return json(405, { error: 'method' });
+      if (!cur) return notSynced();
+      const items = cur.history ?? [];
+      if (histVersion === undefined) return json(200, { items: items.map(({ version, savedAt }) => ({ version, savedAt })) });
+      const h = items.find((x) => x.version === Number(histVersion));
+      return h ? json(200, h) : json(404, { error: 'その版は見つかりません' });
+    }
     if (restore) {
       if (method !== 'POST') return json(405, { error: 'method' });
       if (!cur) return notSynced();
@@ -579,6 +591,7 @@ export async function fakeSyncApi(target: Page | BrowserContext, store: SyncStor
       }
       if (!cur) return notSynced();
       if (body.baseVersion !== cur.version) return conflict(cur, 'ほかの端末が先に更新しました。');
+      cur.history = [{ version: cur.version, savedAt: cur.updatedAt, song: cur.song }, ...(cur.history ?? [])].slice(0, 5);
       cur.version += 1;
       cur.updatedAt = Date.now();
       cur.title = body.song.title;

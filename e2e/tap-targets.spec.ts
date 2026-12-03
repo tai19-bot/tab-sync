@@ -223,6 +223,16 @@ const STATES: State[] = [
       await sheet.getByRole('button', { name: '同期を始める' }).click();
       await expect(sheet.getByRole('textbox', { name: '同期リンク', exact: true })).toBeVisible();
     },
+    scroll: '.sheet',
+  },
+  {
+    key: 'sync-sheet-qr',
+    name: '端末どうしの同期（同期リンクのQRコードを表示）',
+    enter: async (page) => {
+      const sheet = page.getByRole('dialog', { name: '端末どうしの同期' });
+      await sheet.getByRole('button', { name: 'QRコードを表示' }).click();
+      await expect(sheet.getByRole('img', { name: '同期リンクのQRコード' })).toBeVisible();
+    },
     leave: closeSheet,
     scroll: '.sheet',
   },
@@ -236,6 +246,22 @@ const STATES: State[] = [
       await expect(sw).toHaveAttribute('aria-checked', 'true');
     },
     leave: closeSheet,
+    scroll: '.sheet',
+  },
+  {
+    key: 'sync-history',
+    name: '以前の版（同期）',
+    enter: async (page) => {
+      await openSongFromList(page, SYNTH);
+      await page.getByRole('button', { name: '曲のメニュー' }).click();
+      await page.getByRole('button', { name: '以前の版に戻す（同期）' }).click();
+      await expect(page.getByRole('dialog', { name: '以前の版（同期）' })).toContainText('まだ以前の版はありません');
+    },
+    leave: async (page) => {
+      await closeSheet(page);
+      await page.getByRole('button', { name: '曲一覧へ' }).click();
+      await expect(page.locator('.song-card', { hasText: SYNTH })).toBeVisible();
+    },
     scroll: '.sheet',
   },
   {

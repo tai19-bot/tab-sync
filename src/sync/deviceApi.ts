@@ -7,6 +7,9 @@ import { call, failure } from '../share/api';
 import type {
   CreatedSyncSpaceResponse,
   PushSyncSongRequest,
+  SyncHistoryItem,
+  SyncHistoryListResponse,
+  SyncHistorySongResponse,
   SyncIndexResponse,
   SyncSongConflictResponse,
   SyncSongResponse,
@@ -14,7 +17,7 @@ import type {
 } from '../share/protocol';
 import type { Song } from '../model/types';
 
-export type { SyncEntry, SyncEvent, SyncIndexResponse, SyncSongResponse } from '../share/protocol';
+export type { SyncEntry, SyncEvent, SyncHistoryItem, SyncIndexResponse, SyncSongResponse } from '../share/protocol';
 
 /** この端末が入っている同期グループ（合言葉はこの端末の中だけに保存する） */
 export interface SyncCredentials {
@@ -52,6 +55,20 @@ export async function fetchSong(g: SyncCredentials, songId: string): Promise<Syn
   if (res.status === 404) return null;
   if (!res.ok) throw await failure(res, '同期している曲を読み込めませんでした');
   return (await res.json()) as SyncSongResponse;
+}
+
+/** 以前の版の一覧（新しい順）。曲が同期されていなければ空 */
+export async function fetchHistory(g: SyncCredentials, songId: string): Promise<SyncHistoryItem[]> {
+  const res = await call(song(g.id, songId, '/history'), { method: 'GET', headers: auth(g) });
+  if (res.status === 404) return [];
+  if (!res.ok) throw await failure(res, '以前の版を読み込めませんでした');
+  return ((await res.json()) as SyncHistoryListResponse).items;
+}
+
+export async function fetchHistorySong(g: SyncCredentials, songId: string, version: number): Promise<SyncHistorySongResponse> {
+  const res = await call(song(g.id, songId, `/history/${version}`), { method: 'GET', headers: auth(g) });
+  if (!res.ok) throw await failure(res, 'その版を読み込めませんでした');
+  return (await res.json()) as SyncHistorySongResponse;
 }
 
 export type PutResult =
