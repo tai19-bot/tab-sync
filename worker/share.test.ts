@@ -245,74 +245,6 @@ describe('共有API: 検証', () => {
   });
 });
 
-describe('共有API: 更新', () => {
-  it('正しい token なら内容を更新できる（id・作成日時はそのまま）', async () => {
-    const env = makeEnv();
-    const s = song();
-    const { id, token } = await create(env, s);
-    const before = stored(env, id);
-    const res = await handleApi(
-      req('PUT', `/api/shares/${id}`, { token, body: { song: { ...s, title: '新しい題名' } } }),
-      env,
-    );
-    expect(res.status).toBe(200);
-    expectCommonHeaders(res);
-    const body = (await res.json()) as { id: string; url: string; updatedAt: number };
-    expect(body).toEqual({ id, url: `${ORIGIN}/s/${id}`, updatedAt: expect.any(Number) });
-    const after = stored(env, id);
-    expect(after.song.title).toBe('新しい題名');
-    expect(after.song.id).toBe(id);
-    expect(after.createdAt).toBe(before.createdAt);
-    expect(after.updatedAt).toBe(body.updatedAt);
-    expect(after.updatedAt).toBeGreaterThanOrEqual(before.updatedAt);
-    expect(after.tokenHash).toBe(before.tokenHash);
-  });
-
-  it('token が無ければ 401、違えば 403（内容は変わらない）', async () => {
-    const env = makeEnv();
-    const s = song();
-    const { id, token } = await create(env, s);
-    const update = { song: { ...s, title: '書き換え' } };
-
-    const missing = await handleApi(req('PUT', `/api/shares/${id}`, { body: update }), env);
-    expect(missing.status).toBe(401);
-    expect(missing.headers.get('WWW-Authenticate')).toBe('Bearer');
-    expect(await errorOf(missing)).toMatch(/トークン/);
-
-    const wrong = await handleApi(req('PUT', `/api/shares/${id}`, { token: generateToken(), body: update }), env);
-    expect(wrong.status).toBe(403);
-
-    const malformed = await handleApi(req('PUT', `/api/shares/${id}`, { token: 'abc', body: update }), env);
-    expect(malformed.status).toBe(403);
-
-    // 別の共有の token では更新できない
-    const other = await create(env);
-    const otherToken = await handleApi(req('PUT', `/api/shares/${id}`, { token: other.token, body: update }), env);
-    expect(otherToken.status).toBe(403);
-
-    expect(stored(env, id).song.title).toBe('テストの曲');
-    expect(token).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it('無い共有の更新は 404、正しい token でも形の正しくない曲は 400', async () => {
-    const env = makeEnv();
-    const s = song();
-    const missing = await handleApi(
-      req('PUT', `/api/shares/${generateShareId()}`, { token: generateToken(), body: { song: s } }),
-      env,
-    );
-    expect(missing.status).toBe(404);
-
-    const { id, token } = await create(env, s);
-    const bad = await handleApi(
-      req('PUT', `/api/shares/${id}`, { token, body: { song: { ...s, bpm: -1 } } }),
-      env,
-    );
-    expect(bad.status).toBe(400);
-    expect(stored(env, id).song.bpm).toBe(s.bpm);
-  });
-});
-
 describe('共有API: 削除', () => {
   it('正しい token で削除すると 204、その後の取得・削除は 404', async () => {
     const env = makeEnv();
@@ -357,11 +289,37 @@ describe('共有API: 経路・メソッド・Origin・回数制限', () => {
     expect(await errorOf(list)).toBeTruthy();
 
     const { id } = await create(env);
-    for (const method of ['PATCH', 'POST', 'OPTIONS']) {
+    for (const method of ['PUT', 'PATCH', 'POST', 'OPTIONS']) {
       const res = await handleApi(req(method, `/api/shares/${id}`), env);
       expect(res.status, method).toBe(405);
-      expect(res.headers.get('Allow')).toBe('GET, PUT, DELETE');
+      expect(res.headers.get('Allow')).toBe('GET, DELETE');
     }
+  });
+
+  it('固定リンクは作った後で変えられない: 正しい token でも PUT は 405（Allow: GET, DELETE）。内容・回数制限は変わらない', async () => {
+    const limiter = new FakeLimiter(true);
+    const env = makeEnv(limiter);
+    const s = song();
+    const { id, token } = await create(env, s);
+    const before = env.SHARES.data.get(`share:${id}`);
+    const res = await handleApi(
+      req('PUT', `/api/shares/${id}`, { token, body: { song: { ...s, title: '書き換え' } } }),
+      env,
+    );
+    expect(res.status).toBe(405);
+    expect(res.headers.get('Allow')).toBe('GET, DELETE');
+    expect(res.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expectCommonHeaders(res);
+    expect(await errorOf(res)).toMatch(/対応していません/);
+    expect(env.SHARES.data.get(`share:${id}`)).toBe(before);
+    expect(stored(env, id).song.title).toBe('テストの曲');
+    expect(limiter.keys).toEqual(['unknown']); // 作成（POST）の1回だけ
+
+    // 無い共有・形の違う id でも 405（共有の有無を見る前に断る）
+    const missing = await handleApi(req('PUT', `/api/shares/${generateShareId()}`, { token, body: { song: s } }), env);
+    expect(missing.status).toBe(405);
+    const malformed = await handleApi(req('PUT', '/api/shares/short', { token, body: { song: s } }), env);
+    expect(malformed.status).toBe(405);
   });
 
   it('別のサイト（Origin が違う）からの書き込みは 403。同じ Origin・Origin なしは通す', async () => {
@@ -386,11 +344,6 @@ describe('共有API: 経路・メソッド・Origin・回数制限', () => {
     expect(same.status).toBe(201);
     const { id, token } = (await same.json()) as { id: string; token: string };
 
-    const put = await handleApi(
-      req('PUT', `/api/shares/${id}`, { token, body: { song: song() }, headers: evil }),
-      env,
-    );
-    expect(put.status).toBe(403);
     const del = await handleApi(req('DELETE', `/api/shares/${id}`, { token, headers: evil }), env);
     expect(del.status).toBe(403);
     expect(env.SHARES.data.has(`share:${id}`)).toBe(true);
@@ -417,11 +370,9 @@ describe('共有API: 経路・メソッド・Origin・回数制限', () => {
     expect(blocked.keys).toEqual(['203.0.113.7']);
     expect(env2.SHARES.data.size).toBe(0);
 
-    // 既にある共有の更新・削除も制限される
+    // 既にある共有の削除も制限される
     const env3: ApiEnv = { SHARES: env.SHARES, SHARE_LIMITER: blocked };
     const token = generateToken();
-    const put = await handleApi(req('PUT', `/api/shares/${id}`, { token, body: { song: song() }, headers: ip }), env3);
-    expect(put.status).toBe(429);
     const del = await handleApi(req('DELETE', `/api/shares/${id}`, { token, headers: ip }), env3);
     expect(del.status).toBe(429);
     expect(env.SHARES.data.has(`share:${id}`)).toBe(true);

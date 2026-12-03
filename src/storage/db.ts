@@ -31,9 +31,6 @@ export async function getAllSongs(): Promise<Song[]> {
   return (await db()).getAll('songs');
 }
 
-export async function getSong(id: string): Promise<Song | undefined> {
-  return (await db()).get('songs', id);
-}
 
 export async function putSong(song: Song): Promise<void> {
   await (await db()).put('songs', song);

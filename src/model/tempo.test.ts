@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { barDurations, barStartTimes, hasTempoChanges, roundBpm, tempoAt, tempoChanges, tempoList } from './tempo';
+import {
+  BPM_MAX,
+  BPM_MIN,
+  barDurations,
+  barStartTimes,
+  hasTempoChanges,
+  parseBpm,
+  roundBpm,
+  stepBpm,
+  tempoAt,
+  tempoChanges,
+  tempoList,
+} from './tempo';
 import type { Measure, Song } from './types';
 
 // ---------- fixtures (same style as src/model/ops.test.ts) ----------
@@ -214,5 +226,77 @@ describe('roundBpm', () => {
 
   it('values below 0.005 round to 0', () => {
     expect(roundBpm(0.004)).toBe(0);
+  });
+});
+
+// ---------- parseBpm / stepBpm (BPM input field) ----------
+
+describe('BPM range', () => {
+  it('is 20..400', () => {
+    expect(BPM_MIN).toBe(20);
+    expect(BPM_MAX).toBe(400);
+  });
+});
+
+describe('parseBpm', () => {
+  it('parses integers and decimals in range', () => {
+    expect(parseBpm('120')).toBe(120);
+    expect(parseBpm('97.3')).toBe(97.3);
+    expect(parseBpm('133.33')).toBe(133.33);
+    expect(parseBpm('20')).toBe(20);
+    expect(parseBpm('400')).toBe(400);
+  });
+
+  it('rounds with roundBpm (2 decimals)', () => {
+    expect(parseBpm('102.857142')).toBe(102.86);
+    expect(parseBpm('89.999')).toBe(90);
+    expect(parseBpm('120.001')).toBe(120);
+  });
+
+  it('judges the range on the rounded value', () => {
+    expect(parseBpm('19.996')).toBe(20);
+    expect(parseBpm('400.004')).toBe(400);
+    expect(parseBpm('19.99')).toBeNull();
+    expect(parseBpm('400.01')).toBeNull();
+  });
+
+  it('out of range -> null', () => {
+    for (const t of ['0', '19', '401', '1000']) expect(parseBpm(t), t).toBeNull();
+  });
+
+  it('empty / not a number -> null', () => {
+    for (const t of ['', ' ', '.', '1.2.3', 'abc', '..']) expect(parseBpm(t), JSON.stringify(t)).toBeNull();
+  });
+});
+
+describe('stepBpm', () => {
+  it('adds delta to the current input and keeps decimals', () => {
+    expect(stepBpm('120', 100, 1)).toBe(121);
+    expect(stepBpm('120', 100, -1)).toBe(119);
+    expect(stepBpm('97.3', 100, 1)).toBe(98.3);
+    expect(stepBpm('100.1', 100, -1)).toBe(99.1);
+  });
+
+  it('clamps to BPM_MIN..BPM_MAX', () => {
+    expect(stepBpm('20', 100, -1)).toBe(20);
+    expect(stepBpm('400', 100, 1)).toBe(400);
+    expect(stepBpm('20.5', 100, -1)).toBe(20);
+    expect(stepBpm('399.5', 100, 1)).toBe(400);
+  });
+
+  it('uses the fallback when the input is invalid', () => {
+    expect(stepBpm('', 90, 1)).toBe(91);
+    expect(stepBpm('1000', 90, -1)).toBe(89);
+    expect(stepBpm('5', 90, 1)).toBe(91);
+    expect(stepBpm('.', 97.3, -1)).toBe(96.3);
+  });
+
+  it('result is always a valid parseBpm value', () => {
+    for (const t of ['', '20', '400', '97.33', '1000', '0']) {
+      for (const d of [-1, 1]) {
+        const v = stepBpm(t, 120, d);
+        expect(parseBpm(String(v)), `${t} ${d}`).toBe(v);
+      }
+    }
   });
 });

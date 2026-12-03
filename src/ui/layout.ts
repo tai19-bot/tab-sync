@@ -8,9 +8,11 @@
  */
 import { measureStepTicks, measureTicks, ticksPerBeat } from '../model/time';
 import type { Measure, TimeSig } from '../model/types';
+import { NORMAL_METRICS } from './metrics';
 
-export const CELL_MIN = 40;
-export const MEASURE_MIN = 72;
+/** 通常（入力用）の寸法。値は metrics.ts で決める */
+export const CELL_MIN = NORMAL_METRICS.cellMin;
+export const MEASURE_MIN = NORMAL_METRICS.measureMin;
 export const LABEL_W = 18;
 /** 横に流す表示での小節の最小幅 */
 export const SINGLE_ROW_MIN = 124;

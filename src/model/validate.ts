@@ -67,7 +67,6 @@ export const backupSchema = z.object({
   palette: z.optional(z.array(paletteShapeSchema)),
 });
 
-export { migrateLegacyTempo } from './migrate';
 
 /** 拍子と矛盾する値を直す（グリッド外の音・範囲外の tick・存在しない小節を指す同期ポイント） */
 export function normalizeSong(input: Song): Song {

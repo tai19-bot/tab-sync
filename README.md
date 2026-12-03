@@ -48,16 +48,20 @@ src/
   sync/      YouTube の時刻 ⇔ 小節（syncMap.ts）、動画の時計の補間（videoClock.ts）
   youtube/   YouTube IFrame Player の読み込みと操作
   storage/   IndexedDB・JSON 書き出し・端末の保存状態
-  share/     共有（api.ts = サーバーとの通信、shares.ts = 固定リンクの記録、live.ts = 連動共有の同期）
+  share/     共有（protocol.ts = サーバーとやり取りする JSON の形（Worker と共通）、api.ts = サーバーとの通信、
+             shares.ts = 固定リンクの記録、live.ts = 連動共有の同期、usePoll.ts = 画面を開いている間の定期確認）
   state/     Zustand ストア（編集・履歴・自動保存、曲一覧、設定とパレット）
   ui/        画面とコンポーネント
+    metrics.ts       TAB の寸法（ここだけで決め、CSS 変数として TabView に渡す）
     layout.ts        TAB の並べ方の計算（折り返し・横に流す・詰めた表示）
     useSongLayout.ts 曲の画面の並べ方の判定（縦・横向き・再生中など）
     useTabFollow.ts  譜面のスクロールの追従
     useSongPlayback.ts 曲を表示している間の再生まわりの準備（曲の画面・共有の画面で共通）
-    SharedSongPage.tsx 共有リンク（/s/<id>）で開いた曲（見るだけ・自分のアプリに追加）
-worker/      Cloudflare Worker（/api/shares だけを扱う。それ以外は dist/ の静的ファイル）
-  share.ts       固定リンクの API（KV に保存・合言葉はハッシュで保存・回数制限・Origin 確認）
+    SongScaffold.tsx 曲の画面の共通の骨組み（ヘッダー・動画と再生バー・TAB 譜。曲の画面・共有の画面で共通）
+    SharedSongPage.tsx 共有リンク（/s/<id>・/l/<id>）で開いた曲（見るだけ・自分のアプリに追加）
+    BpmField.tsx     BPM の入力欄（±・タップテンポ。曲の情報・小節メニューで共通）
+worker/      Cloudflare Worker（/api/shares・/api/live だけを扱う。それ以外は dist/ の静的ファイル）
+  share.ts       固定リンクの API（KV に保存・作った後は変更不可・合言葉はハッシュで保存・回数制限・Origin 確認）
   live.ts など   連動共有の API（共有ごとに Durable Object。版の番号・権限・以前の版）
 e2e/         画面の自動テスト（Playwright。共有 API はテスト内の偽物に置き換える）
 ```

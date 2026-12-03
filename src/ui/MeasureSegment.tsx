@@ -49,7 +49,7 @@ function MeasureSegmentImpl({
   onMenu,
   onBarTap,
 }: Props) {
-  const { str: STRING_H, noteW: NOTE_W, cellMin: CELL_MIN } = tabMetrics(dense);
+  const { str: STRING_H, noteW: NOTE_W, noteH: NOTE_H, cellMin: CELL_MIN } = tabMetrics(dense);
   const span = toTick - fromTick;
   // 弱起など短い小節では、1マスが小節の長さを超えない
   const st = measureStepTicks(ts, measure);
@@ -175,7 +175,8 @@ function MeasureSegmentImpl({
             <span
               key={ev.tick}
               className={cls('rest-mark', isBand(ev.tick) && 'on-band')}
-              style={{ left: noteLeft(ev.tick), top: STRING_H * 3 - (dense ? 11 : 13) }}
+              /* 休符の箱（高さ = 数字の箱 + 4px）の中心を 3弦と4弦の間に置く */
+              style={{ left: noteLeft(ev.tick), top: STRING_H * 3 - (NOTE_H + 4) / 2 }}
             >
               休
             </span>

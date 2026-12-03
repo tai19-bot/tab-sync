@@ -38,6 +38,7 @@ import {
   type SongInfoPatch,
 } from '../model/ops';
 import { nudgeSyncPoint, removeSyncPoint, setSyncPoint } from '../model/syncOps';
+import { BPM_MAX, BPM_MIN } from '../model/tempo';
 import type { Fret, Measure, PaletteShape, Song, TimeSig } from '../model/types';
 import { getKV, putSong, setKV } from '../storage/db';
 import { upsertInMemory } from './library';
@@ -498,9 +499,11 @@ export function nudgeSyncPointAt(mi: number, deltaSec: number): void {
   commit((s) => ({ song: nudgeSyncPoint(s, mi, deltaSec) }));
 }
 
+const bpmOk = (bpm: number) => Number.isFinite(bpm) && bpm >= BPM_MIN && bpm <= BPM_MAX;
+
 /** 曲の最初の BPM */
 export function setSongBpm(bpm: number): void {
-  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 400) return;
+  if (!bpmOk(bpm)) return;
   commit((s) => ({ song: setStartTempo(s, bpm) }));
 }
 
@@ -510,7 +513,7 @@ export function setMeasureTempoAt(mi: number, bpm: number | null): void {
     if (bpm !== null) setSongBpm(bpm);
     return;
   }
-  if (bpm !== null && (!Number.isFinite(bpm) || bpm < 20 || bpm > 400)) return;
+  if (bpm !== null && !bpmOk(bpm)) return;
   commit((s) => ({ song: setMeasureTempo(s, mi, bpm) }));
 }
 

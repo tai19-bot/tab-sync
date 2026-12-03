@@ -14,7 +14,21 @@
  * テストでは Map を使った偽のストレージで LiveShareCore を動かす（LiveShare はその薄い包み）。
  */
 import type { Song } from '../src/model/types';
+import type {
+  Access,
+  Editor,
+  ErrorResponse,
+  HistoryItem,
+  HistoryListResponse,
+  HistorySongResponse,
+  LiveConflictResponse,
+  LiveStateResponse,
+  LiveStatus,
+  PatchLiveRequest,
+  PushLiveRequest,
+} from '../src/share/protocol';
 import {
+  type Unchecked,
   errorResponse,
   HttpError,
   json,
@@ -59,23 +73,20 @@ export interface DurableObjectNamespace {
 }
 
 // ---------------------------------------------------------------------------
-// データの形
+// データの形（API の本文の形は src/share/protocol.ts。ここではその名前を Worker 側の呼び名で使う）
 
 /** リンクを知っている人ができること: view = 見るだけ、edit = 編集もできる */
-export type LiveAccess = 'view' | 'edit';
+export type LiveAccess = Access;
 /** その版を保存した人: owner = 共有を作った人（合言葉あり）、editor = リンクから編集した人 */
-export type LiveEditor = 'owner' | 'editor';
+export type LiveEditor = Editor;
 
 export const isLiveAccess = (v: unknown): v is LiveAccess => v === 'view' || v === 'edit';
 
 /** 残す過去の版の数（これより古い版は消す） */
 export const MAX_HISTORY = 30;
 
-export interface LiveHistoryEntry {
-  version: number;
-  savedAt: number;
-  by: LiveEditor;
-}
+/** 過去の版1つ分（meta.history にそのまま保存し、GET …/history でもこの形で返す） */
+export type LiveHistoryEntry = HistoryItem;
 
 export interface LiveMeta {
   id: string;
@@ -93,12 +104,7 @@ export interface LiveMeta {
 }
 
 /** 共有の今の状態（曲を除く）。API の応答に使う */
-export interface LiveState {
-  id: string;
-  version: number;
-  access: LiveAccess;
-  updatedAt: number;
-}
+export type LiveState = LiveStatus;
 
 /**
  * 本文。上限を超えていたら tooLarge にエラー文を入れる
@@ -122,10 +128,19 @@ export type LiveCommand =
   | { op: 'history'; tokenHash: string }
   | { op: 'historyItem'; tokenHash: string; version: number | null };
 
-export interface LiveResult {
+/** Durable Object が返す本文（そのまま API の応答の本文になる） */
+export type LiveResponseBody =
+  | LiveStatus
+  | LiveStateResponse
+  | LiveConflictResponse
+  | HistoryListResponse
+  | HistorySongResponse
+  | ErrorResponse;
+
+export interface LiveResult<T extends LiveResponseBody = LiveResponseBody> {
   status: number;
   /** status が 204 のときは無し */
-  body?: unknown;
+  body?: T;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,10 +173,10 @@ function readBody(body: LiveBody): unknown {
 }
 
 /** 本文 { song, baseVersion } を検証する（曲の id は共有の id にする） */
-function readPutBody(body: LiveBody, id: string): { song: Song; baseVersion: number } {
+function readPutBody(body: LiveBody, id: string): PushLiveRequest {
   const parsed = readBody(body);
   const song = prepareSong(songField(parsed), id);
-  const baseVersion = (parsed as { baseVersion?: unknown }).baseVersion;
+  const baseVersion = (parsed as Unchecked<PushLiveRequest>).baseVersion;
   if (typeof baseVersion !== 'number' || !Number.isSafeInteger(baseVersion) || baseVersion < 1) {
     throw new HttpError(400, 'どの版をもとに変更したか（baseVersion）がありません。');
   }
@@ -170,7 +185,7 @@ function readPutBody(body: LiveBody, id: string): { song: Song; baseVersion: num
 
 /** 本文 { access } を検証する */
 export function readAccess(body: unknown): LiveAccess {
-  const access = body && typeof body === 'object' ? (body as { access?: unknown }).access : undefined;
+  const access = body && typeof body === 'object' ? (body as Unchecked<PatchLiveRequest>).access : undefined;
   if (!isLiveAccess(access)) {
     throw new HttpError(400, 'リンクを知っている人の権限（access）は "view"（見るだけ）か "edit"（編集もできる）にしてください。');
   }
@@ -214,7 +229,10 @@ export class LiveShareCore {
         return { status: 204 };
       case 'history':
         requireOwner(meta, command.tokenHash, SEE_HISTORY);
-        return { status: 200, body: { items: meta.history.map(({ version, savedAt, by }) => ({ version, savedAt, by })) } };
+        return {
+          status: 200,
+          body: { items: meta.history.map(({ version, savedAt, by }) => ({ version, savedAt, by })) } satisfies HistoryListResponse,
+        };
       case 'historyItem':
         requireOwner(meta, command.tokenHash, SEE_HISTORY);
         return this.historyItem(meta, command.version);
@@ -224,7 +242,7 @@ export class LiveShareCore {
   }
 
   /** 作成。同じ id の共有が既にあれば作らずに 409（Worker が別の id で作り直す） */
-  private async init(command: Extract<LiveCommand, { op: 'init' }>): Promise<LiveResult> {
+  private async init(command: Extract<LiveCommand, { op: 'init' }>): Promise<LiveResult<LiveStatus | ErrorResponse>> {
     if ((await this.storage.get<LiveMeta>(META_KEY)) !== undefined) {
       return { status: 409, body: { error: 'この id の共有は既にあります。' } };
     }
@@ -250,12 +268,12 @@ export class LiveShareCore {
   }
 
   /** since が今の版なら曲を省く（10秒ごとの確認を軽くするため。meta しか読まない） */
-  private async get(meta: LiveMeta, since: number | null): Promise<LiveResult> {
+  private async get(meta: LiveMeta, since: number | null): Promise<LiveResult<LiveStateResponse>> {
     if (since === meta.version) return { status: 200, body: stateOf(meta) };
     return { status: 200, body: { ...stateOf(meta), song: await this.currentSong(meta) } };
   }
 
-  private async put(meta: LiveMeta, tokenHash: TokenHash, body: LiveBody): Promise<LiveResult> {
+  private async put(meta: LiveMeta, tokenHash: TokenHash, body: LiveBody): Promise<LiveResult<LiveStatus | LiveConflictResponse>> {
     let by: LiveEditor;
     if (tokenHash !== null) {
       // 合言葉を付けてきたなら、権限が edit でも合言葉が正しいことを求める
@@ -271,7 +289,11 @@ export class LiveShareCore {
       // 今の内容を返して、手元で取り込んでから送り直してもらう
       return {
         status: 409,
-        body: { error: 'ほかの人が先に更新しました。', ...stateOf(meta), song: await this.currentSong(meta) },
+        body: {
+          error: 'ほかの人が先に更新しました。',
+          ...stateOf(meta),
+          song: await this.currentSong(meta),
+        } satisfies LiveConflictResponse,
       };
     }
     const version = meta.version + 1;
@@ -292,7 +314,7 @@ export class LiveShareCore {
   }
 
   /** 権限の変更（版・更新日時は変えない） */
-  private async patch(meta: LiveMeta, tokenHash: string, body: LiveBody): Promise<LiveResult> {
+  private async patch(meta: LiveMeta, tokenHash: string, body: LiveBody): Promise<LiveResult<LiveStatus>> {
     requireOwner(meta, tokenHash, CHANGE);
     const access = readAccess(readBody(body));
     if (access === meta.access) return { status: 200, body: stateOf(meta) };
@@ -301,7 +323,7 @@ export class LiveShareCore {
     return { status: 200, body: stateOf(next) };
   }
 
-  private async historyItem(meta: LiveMeta, version: number | null): Promise<LiveResult> {
+  private async historyItem(meta: LiveMeta, version: number | null): Promise<LiveResult<HistorySongResponse>> {
     const entry = meta.history.find((h) => h.version === version);
     const song = entry ? await this.storage.get<Song>(songKey(entry.version)) : undefined;
     if (!entry || !song) {
@@ -332,7 +354,7 @@ export class LiveShare {
       }
       if (!command || typeof command !== 'object') throw new HttpError(400, 'この操作には対応していません。');
       const result = await this.core.run(command);
-      return result.status === 204 ? noContent() : json(result.status, result.body);
+      return result.status === 204 ? noContent() : json<LiveResult['body']>(result.status, result.body);
     } catch (e) {
       if (e instanceof HttpError) return errorResponse(e.status, e.message, e.headers);
       console.error('live share object error', e);

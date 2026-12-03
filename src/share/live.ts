@@ -18,6 +18,7 @@ import { addSong, upsertInMemory, useLibrary } from '../state/library';
 import { showToast } from '../state/toast';
 import { getKV, putSong, setKV } from '../storage/db';
 import * as api from './api';
+import { useVisiblePoll } from './usePoll';
 
 export type Role = 'owner' | 'member';
 export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline' | 'error';
@@ -59,10 +60,6 @@ export function liveUrl(shareId: string): string {
   return `${location.origin}/l/${shareId}`;
 }
 
-export function linkedSongFor(shareId: string): string | undefined {
-  const links = useLive.getState().links;
-  return Object.keys(links).find((songId) => links[songId].shareId === shareId);
-}
 
 // ---------------------------------------------------------------- 記録の読み書き
 
@@ -287,21 +284,7 @@ export function useLiveSync(songId: string | null): void {
     if (songId && editorSongId === songId) setReadOnly(readOnly);
   }, [songId, editorSongId, readOnly]);
 
-  useEffect(() => {
-    if (!songId || !linked) return;
-    const tick = () => {
-      if (document.visibilityState === 'visible') void syncSong(songId);
-    };
-    tick();
-    const iv = setInterval(tick, POLL_MS);
-    document.addEventListener('visibilitychange', tick);
-    window.addEventListener('online', tick);
-    return () => {
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', tick);
-      window.removeEventListener('online', tick);
-    };
-  }, [songId, linked]);
+  useVisiblePoll(songId && linked ? () => void syncSong(songId) : null, POLL_MS, songId, true);
 }
 
 let lastSyncAll = 0;

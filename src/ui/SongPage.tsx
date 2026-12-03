@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import { songDisplayTitle } from '../model/song';
-import { hasTempoChanges } from '../model/tempo';
 import { setLoopRange } from '../playback/loop';
-import { useTransport } from '../playback/transport';
-import { updateSettings } from '../state/settings';
 import { showToast } from '../state/toast';
 import {
   addMeasuresAtEnd,
@@ -24,17 +21,14 @@ import { cls, Sheet } from './common';
 import { FretPad } from './FretPad';
 import { MeasureMenu } from './MeasureMenu';
 import { navigate } from './router';
+import { SongScaffold } from './SongScaffold';
 import { SettingsSheet } from './SettingsSheet';
 import { SongInfoSheet } from './SongInfoSheet';
-import { exportSongs } from './SongListPage';
-import { TabView } from './TabView';
+import { exportSongs } from './exportSongs';
 import { SyncPanel } from './SyncPanel';
-import { LoopBar, TransportBar } from './TransportBar';
 import { ShareSheet } from './ShareSheet';
 import { useSongLayout } from './useSongLayout';
 import { useSongPlayback } from './useSongPlayback';
-import { useTabFollow } from './useTabFollow';
-import { VideoPanel } from './VideoPanel';
 
 const SAVE_LABEL = { saved: '保存済み', pending: '編集中', saving: '保存中…', error: '保存失敗' } as const;
 /** 連動共有の曲は、保存の代わりに同期の状態を出す */
@@ -52,8 +46,6 @@ export function SongPage({ id }: { id: string }) {
   const padMode = useEditor((s) => s.padMode);
   const selection = useEditor((s) => s.selection);
   const saveState = useEditor((s) => s.saveState);
-  const cursor = useEditor((s) => s.cursor);
-  const chordTarget = useEditor((s) => s.chordTarget);
   const [menuMi, setMenuMi] = useState<number | null>(null);
   const [songMenu, setSongMenu] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -63,9 +55,8 @@ export function SongPage({ id }: { id: string }) {
   const link = useLive((st) => st.links[id]);
   const liveStatus = useLive((st) => st.status[id] ?? 'synced');
   const readOnly = useEditor((s) => s.readOnly);
-  const loopOpen = useTransport((s) => s.loopOpen);
-  const { landscape, horizontal, mini, compactPad, focus, dense } = useSongLayout(!!song?.youtube, padMode, selection);
-  const follow = useTabFollow({ cursor, chordTarget, padMode, horizontal });
+  const layout = useSongLayout(!!song?.youtube, padMode, selection);
+  const { landscape, horizontal, compactPad, focus } = layout;
 
   // 画面を開いたときだけ読み込む（編集中に保存済みデータで上書きしないよう、id 以外には反応させない）。
   // 保存済みデータとエディタの曲が同一オブジェクトなら、前回の履歴・カーソルのまま再開する。
@@ -112,71 +103,33 @@ export function SongPage({ id }: { id: string }) {
   );
 
   return (
-    <div
-      className={cls(
-        'page song-page',
-        mini && 'is-mini',
-        landscape && 'is-landscape',
-        landscape && padMode === 'hidden' && !selection && 'pad-closed',
-        focus && 'is-focus',
-      )}
+    <SongScaffold
+      song={song}
+      layout={layout}
+      className={landscape && padMode === 'hidden' && !selection && 'pad-closed'}
+      backLabel="曲一覧へ"
+      onTitleClick={() => !readOnly && setInfoOpen(true)}
+      status={
+        <>
+          {link && saveState !== 'error' ? (
+            <span className={`live-${liveStatus}`}>
+              {readOnly ? '閲覧のみ・' : ''}
+              {LIVE_LABEL[liveStatus]}
+            </span>
+          ) : (
+            <span className={`save-${saveState}`}>{SAVE_LABEL[saveState]}</span>
+          )}
+          ・
+        </>
+      }
+      headerExtra={
+        <button className="icon-btn" onClick={() => setSongMenu(true)} aria-label="曲のメニュー">
+          ⋯
+        </button>
+      }
+      onMeasureMenu={readOnly ? undefined : setMenuMi}
+      tabFooter={!focus && !readOnly ? addBar : undefined}
     >
-      <header className="app-header">
-        <button className="icon-btn" onClick={() => navigate({ name: 'list' })} aria-label="曲一覧へ">
-          ←
-        </button>
-        <button className="header-title" onClick={() => !readOnly && setInfoOpen(true)}>
-          <span className="header-title-main">{songDisplayTitle(song)}</span>
-          <span className="header-title-sub">
-            {link && saveState !== 'error' ? (
-              <span className={`live-${liveStatus}`}>
-                {readOnly ? '閲覧のみ・' : ''}
-                {LIVE_LABEL[liveStatus]}
-              </span>
-            ) : (
-              <span className={`save-${saveState}`}>{SAVE_LABEL[saveState]}</span>
-            )}・{song.timeSig}・BPM {song.bpm}
-            {hasTempoChanges(song) ? '〜（変化あり）' : ''}
-          </span>
-        </button>
-        {!focus && (
-          <>
-            <button
-              className="flow-toggle"
-              onClick={() => updateSettings({ tabFlow: horizontal ? 'wrap' : 'horizontal' })}
-              aria-label={horizontal ? 'TAB譜を折り返して縦にスクロールする' : 'TAB譜を1行にして横に流す'}
-            >
-              {horizontal ? '⇅ 縦に並べる' : '⇆ 横に流す'}
-            </button>
-            <button className="icon-btn" onClick={() => setSongMenu(true)} aria-label="曲のメニュー">
-              ⋯
-            </button>
-          </>
-        )}
-      </header>
-
-      {/* 動画は常に同じ位置（最初の子）に置く。レイアウトを切り替えてもプレーヤーを作り直さないため */}
-      <div className={cls('top-block', (mini || landscape) && 'is-mini')}>
-        {song.youtube && <VideoPanel videoId={song.youtube.videoId} url={song.youtube.url} />}
-        <TransportBar mini={mini || landscape} focus={focus} />
-        {landscape && loopOpen && !focus && <LoopBar measureCount={song.measures.length} />}
-      </div>
-      {!landscape && loopOpen && !focus && <LoopBar measureCount={song.measures.length} />}
-
-      <main
-        className={cls('tab-scroll', horizontal && 'is-horizontal')}
-        onTouchStart={follow.onTouchStart}
-        onWheel={follow.onWheel}
-      >
-        <TabView
-          onMeasureMenu={readOnly ? undefined : setMenuMi}
-          horizontal={horizontal}
-          dense={dense}
-          trailing={horizontal && !focus && !readOnly ? addBar : undefined}
-        />
-        {!horizontal && !focus && !readOnly && addBar}
-      </main>
-
       {selection ? (
         <div className="selection-bar noselect">
           <p>
@@ -275,6 +228,6 @@ export function SongPage({ id }: { id: string }) {
       </Sheet>
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} song={song} />
-    </div>
+    </SongScaffold>
   );
 }

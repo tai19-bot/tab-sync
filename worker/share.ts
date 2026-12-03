@@ -5,13 +5,20 @@
  *
  *   POST   /api/shares       { song }  → 201 { id, token, url }
  *   GET    /api/shares/:id             → 200 { id, song, createdAt, updatedAt }
- *   PUT    /api/shares/:id   { song }  → 200 { id, url, updatedAt }   （Authorization: Bearer <token>）
- *   DELETE /api/shares/:id             → 204                          （Authorization: Bearer <token>）
+ *   DELETE /api/shares/:id             → 204   （Authorization: Bearer <token>）
  *
- * token（更新・削除用の合言葉）は作成時に一度だけ返し、サーバーには SHA-256 のハッシュだけを保存する。
+ * 固定リンクは作った後で内容を変えられない（PUT などは 405）。変更を反映したいときは連動共有（live.ts）を使う。
+ * token（削除用の合言葉）は作成時に一度だけ返し、サーバーには SHA-256 のハッシュだけを保存する。
+ * 本文の形はクライアントと共通の src/share/protocol.ts で決めている。
  */
 import { normalizeSong, songSchema } from '../src/model/validate';
 import type { Song } from '../src/model/types';
+import type {
+  CreatedShareResponse,
+  CreateShareRequest,
+  ErrorResponse,
+  FetchedShareResponse,
+} from '../src/share/protocol';
 
 // ---------------------------------------------------------------------------
 // 型（テストで偽物を渡せるよう、使う機能だけの最小の形にしている）
@@ -40,6 +47,7 @@ export interface ShareRecord {
   /** token の SHA-256（16進）。token そのものは保存しない */
   tokenHash: string;
   createdAt: number;
+  /** 内容を変えられないので作成日時と同じ（以前は更新できたため、古い共有では違うことがある） */
   updatedAt: number;
 }
 
@@ -67,7 +75,11 @@ const BASE_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+/**
+ * JSON の応答。本文の型（src/share/protocol.ts の型）を json<CreatedShareResponse>(…) のように必ず書く
+ * （書き忘れると T が never になりコンパイルエラーになる。クライアントとの食い違いを防ぐため）。
+ */
+export function json<T = never>(status: number, body: NoInfer<T>, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...BASE_HEADERS, ...headers },
@@ -75,8 +87,11 @@ export function json(status: number, body: unknown, headers: Record<string, stri
 }
 
 export function errorResponse(status: number, message: string, headers: Record<string, string> = {}): Response {
-  return json(status, { error: message }, headers);
+  return json<ErrorResponse>(status, { error: message }, headers);
 }
+
+/** 検証前の本文。T（protocol.ts のリクエストの型）の項目名だけを使い、値はまだ信用しない */
+export type Unchecked<T> = { [K in keyof T]?: unknown };
 
 export function noContent(): Response {
   return new Response(null, { status: 204, headers: BASE_HEADERS });
@@ -121,7 +136,7 @@ export function toHex(bytes: Uint8Array): string {
   return s;
 }
 
-/** 更新・削除用の合言葉（32バイトの乱数を16進で64文字） */
+/** 合言葉（固定リンクの削除用 token・連動共有の ownerToken。32バイトの乱数を16進で64文字） */
 export function generateToken(): string {
   const b = new Uint8Array(32);
   crypto.getRandomValues(b);
@@ -197,7 +212,7 @@ export function songField(body: unknown): unknown {
   if (!body || typeof body !== 'object' || !('song' in body)) {
     throw new HttpError(400, '曲のデータ（song）がありません。');
   }
-  return (body as { song: unknown }).song;
+  return (body as Unchecked<CreateShareRequest>).song;
 }
 
 /** 曲を検証し、正規化（古い形式の変換を含む）して、id を共有の id にする */
@@ -234,8 +249,8 @@ async function saveRecord(env: ApiEnv, id: string, record: ShareRecord): Promise
 export const notFoundShare = (): HttpError =>
   new HttpError(404, '共有された曲が見つかりません（共有が止められたか、リンクが違います）。');
 
-/** 合言葉を確かめて、その共有を返す（401 合言葉なし / 404 共有なし / 403 合言葉違い） */
-async function authorize(request: Request, env: ApiEnv, id: string): Promise<ShareRecord> {
+/** 合言葉を確かめる（401 合言葉なし / 404 共有なし / 403 合言葉違い） */
+async function authorize(request: Request, env: ApiEnv, id: string): Promise<void> {
   const token = bearerToken(request);
   if (token === null) {
     throw new HttpError(401, '共有を変更するための合言葉（トークン）がありません。', { 'WWW-Authenticate': 'Bearer' });
@@ -246,7 +261,6 @@ async function authorize(request: Request, env: ApiEnv, id: string): Promise<Sha
   if (!isToken(token) || !timingSafeEqual(hash, record.tokenHash)) {
     throw new HttpError(403, '共有を変更するための合言葉（トークン）が違います。');
   }
-  return record;
 }
 
 /** 書き込み系の回数制限（IP ごと）。バインディングが無ければ何もしない */
@@ -290,22 +304,19 @@ async function createShare(request: Request, env: ApiEnv, url: URL): Promise<Res
     updatedAt: now,
   });
   const link = shareUrl(url, id);
-  return json(201, { id, token, url: link }, { Location: link });
+  return json<CreatedShareResponse>(201, { id, token, url: link }, { Location: link });
 }
 
 async function getShare(env: ApiEnv, id: string): Promise<Response> {
   const record = await loadRecord(env, id);
   if (!record) throw notFoundShare();
   // tokenHash は返さない
-  return json(200, { id, song: record.song, createdAt: record.createdAt, updatedAt: record.updatedAt });
-}
-
-async function updateShare(request: Request, env: ApiEnv, url: URL, id: string): Promise<Response> {
-  const record = await authorize(request, env, id);
-  const song = await readSongBody(request, id);
-  const updatedAt = Date.now();
-  await saveRecord(env, id, { ...record, song, updatedAt });
-  return json(200, { id, url: shareUrl(url, id), updatedAt });
+  return json<FetchedShareResponse>(200, {
+    id,
+    song: record.song,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
 }
 
 async function deleteShare(request: Request, env: ApiEnv, id: string): Promise<Response> {
@@ -332,14 +343,14 @@ export async function handleApi(request: Request, env: ApiEnv): Promise<Response
     const m = SHARE_PATH.exec(url.pathname);
     if (m) {
       const id = m[1];
-      if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') throw methodNotAllowed('GET, PUT, DELETE');
+      // 固定リンクは作った後で変えられないので PUT も 405
+      if (method !== 'GET' && method !== 'DELETE') throw methodNotAllowed('GET, DELETE');
       if (method !== 'GET') {
         enforceSameOrigin(request, url);
         await enforceRateLimit(request, env.SHARE_LIMITER);
       }
       if (!isShareId(id)) throw notFoundShare();
       if (method === 'GET') return await getShare(env, id);
-      if (method === 'PUT') return await updateShare(request, env, url, id);
       return await deleteShare(request, env, id);
     }
     throw new HttpError(404, 'そのAPIはありません。');

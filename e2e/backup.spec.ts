@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { createSongViaUI, expect, openApp, preparePage, pressFret, tapCell, test, waitSaved } from './helpers';
 
 test('全曲を書き出して、別のブラウザで読み込むと曲が戻る', async ({ page, browser }, testInfo) => {
+  // ブラウザを2つ使うので、ほかのテストと並列で動くと60秒近くかかることがある
+  test.setTimeout(120_000);
   await openApp(page);
   // 書き出し前は「まだバックアップがありません」の案内が出る
   await createSongViaUI(page, { title: 'バックアップ曲A' });

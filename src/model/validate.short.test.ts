@@ -4,7 +4,8 @@ import { changeTimeSig } from './ops';
 import { tempoList } from './tempo';
 import { measureTicks } from './time';
 import type { ChordMark, Measure, Song, SyncPoint, TabEvent, TimeSig } from './types';
-import { migrateLegacyTempo, normalizeSong, parseBackupText, songSchema } from './validate';
+import { migrateLegacyTempo } from './migrate';
+import { normalizeSong, parseBackupText, songSchema } from './validate';
 
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {

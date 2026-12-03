@@ -14,8 +14,6 @@ export type Fret = number | 'x';
 /** null = その弦は弾かない */
 export type StringCell = Fret | null;
 
-/** 弦の本数。strings 配列の index 0 = 1弦（高いE）… index 5 = 6弦（低いE） */
-export const STRING_COUNT = 6;
 export const MAX_FRET = 24;
 
 export interface NotesEvent {
@@ -110,7 +108,7 @@ export interface AppSettings {
   advanceMode: AdvanceMode;
   /** 和音入力時に弦を送る順番 */
   stringOrder: StringOrder;
-  /** 再生ハイライトの表示オフセット（Phase 2 で使用） */
+  /** 再生ハイライトの表示オフセット（YouTube の再生位置と TAB の光る位置のずれを補正する） */
   displayOffsetMs: number;
   /** 使っているギターのフレット数（入力パッドに出す最大の数字） */
   maxFret: number;

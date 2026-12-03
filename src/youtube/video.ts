@@ -265,9 +265,6 @@ export function pauseVideo(): void {
   }
 }
 
-export function isVideoPlaying(): boolean {
-  return useVideo.getState().state === YT_STATE.PLAYING;
-}
 
 export function seekVideo(sec: number): void {
   if (!player) return;

@@ -3,13 +3,13 @@ import { duplicateSong, songDisplayTitle } from '../model/song';
 import type { Song } from '../model/types';
 import { parseBackupText, reassignSongId } from '../model/validate';
 import { addSong, addSongs, removeSong, sortedSongs, useLibrary } from '../state/library';
-import { mergePalette, updateSettings, useSettings } from '../state/settings';
+import { mergePalette, useSettings } from '../state/settings';
 import { parseShareLink } from '../share/api';
 import { leaveLive, stopLive, syncAll, useLive } from '../share/live';
 import { stopAllSnapshots, useShares } from '../share/shares';
 import { showToast } from '../state/toast';
-import { backupFileName, deliverJson, makeBackup } from '../storage/backup';
 import { Sheet, formatDate } from './common';
+import { exportSongs } from './exportSongs';
 import { InstallHint } from './InstallGuide';
 import { SettingsSheet } from './SettingsSheet';
 import { navigate } from './router';
@@ -17,14 +17,6 @@ import { SongInfoSheet } from './SongInfoSheet';
 
 const BACKUP_REMIND_DAYS = 7;
 const DAY = 86_400_000;
-
-export async function exportSongs(songs: Song[], all: boolean): Promise<void> {
-  const palette = all ? useSettings.getState().palette : undefined;
-  const result = await deliverJson(backupFileName(songs, all), makeBackup(songs, palette));
-  if (result === 'cancelled') return;
-  if (all) updateSettings({ lastBackupAt: Date.now() });
-  showToast(result === 'shared' ? '書き出しました' : 'ダウンロードしました');
-}
 
 export function SongListPage() {
   const songsMap = useLibrary((s) => s.songs);

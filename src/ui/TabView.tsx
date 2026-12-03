@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { usePlayhead } from '../playback/playhead';
 import { playFrom, usePlayback } from '../playback/player';
 import { useTransport } from '../playback/transport';
@@ -7,7 +7,7 @@ import { moveCursorToMeasure, selectionRange, tapCell, tapChordSlot, useEditor }
 import { cls } from './common';
 import { computeRows, computeSingleRow, LABEL_W, maxBarsPerRowDense } from './layout';
 import { MeasureSegment } from './MeasureSegment';
-import { tabMetrics } from './metrics';
+import { tabCssVars, tabMetrics } from './metrics';
 
 interface Props {
   /** 小節の ⋯ メニュー。無ければ見るだけ（共有リンク）: マスをタップしても入力しない */
@@ -77,7 +77,11 @@ export function TabView({ onMeasureMenu, horizontal, trailing, dense = false }: 
   const showCursor = padMode === 'fret' && !selection;
 
   return (
-    <div className={cls('tab-view noselect', horizontal && 'is-horizontal', dense && 'is-dense')} ref={ref}>
+    <div
+      className={cls('tab-view noselect', horizontal && 'is-horizontal', dense && 'is-dense')}
+      style={tabCssVars(metrics) as CSSProperties}
+      ref={ref}
+    >
       {rows.map((row, ri) => (
         <div className="tab-row" key={horizontal ? 'single' : ri}>
           <div className="row-label" style={{ width: LABEL_W, paddingTop: metrics.head + metrics.chord }}>

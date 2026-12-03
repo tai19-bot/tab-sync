@@ -1,25 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FutureSchemaError } from '../model/migrate';
 import { songDisplayTitle } from '../model/song';
-import { hasTempoChanges } from '../model/tempo';
 import type { Song } from '../model/types';
 import { copyAsMySong, parseSharedSong } from '../model/validate';
-import { useTransport } from '../playback/transport';
 import { fetchLive, fetchShare, type LiveState, type ShareKind } from '../share/api';
 import { joinLive, POLL_MS, useLive } from '../share/live';
+import { useVisiblePoll } from '../share/usePoll';
 import { rememberImport, useShares } from '../share/shares';
 import { openSong, replaceSongFromRemote, useEditor } from '../state/editor';
 import { addSong, useLibrary } from '../state/library';
-import { updateSettings } from '../state/settings';
 import { showToast } from '../state/toast';
 import { cls } from './common';
 import { navigate } from './router';
-import { TabView } from './TabView';
-import { LoopBar, TransportBar } from './TransportBar';
+import { SongScaffold } from './SongScaffold';
 import { useSongLayout } from './useSongLayout';
 import { useSongPlayback } from './useSongPlayback';
-import { useTabFollow } from './useTabFollow';
-import { VideoPanel } from './VideoPanel';
 
 type Load =
   | { state: 'loading' }
@@ -48,15 +43,11 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
   const opened = useEditor((s) => (s.readOnly ? s.song : null));
   // 前に見た共有の曲がエディタに残っていても使わない（読み込みが終わった曲だけを表示する）
   const song = load.state === 'ready' && opened?.id === load.song.id ? opened : null;
-  const cursor = useEditor((s) => s.cursor);
-  const chordTarget = useEditor((s) => s.chordTarget);
-  const loopOpen = useTransport((s) => s.loopOpen);
   const snapshotImport = useShares((s) => s.imported[shareId]);
   const liveImport = useLive((s) => Object.keys(s.links).find((id) => s.links[id].shareId === shareId));
   const importedId = kind === 'live' ? liveImport : snapshotImport;
   const importedSong = useLibrary((s) => (importedId ? s.songs[importedId] : undefined));
-  const { landscape, horizontal, focus, dense } = useSongLayout(!!song?.youtube, 'hidden', null);
-  const follow = useTabFollow({ cursor, chordTarget, padMode: 'hidden', horizontal });
+  const layout = useSongLayout(!!song?.youtube, 'hidden', null);
 
   useEffect(() => {
     let alive = true;
@@ -83,35 +74,31 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
 
   // 連動リンク: 開いている間も最新にする
   const liveVersion = load.state === 'ready' ? load.live?.version : undefined;
+  // 古い問い合わせの返事（版が進んだ後・画面を閉じた後に届いたもの）は使わない
+  const currentVersion = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (liveVersion === undefined) return;
-    let alive = true;
-    const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const next = await fetchLive(shareId, liveVersion);
-        if (!alive) return;
-        if (!next) {
-          setLoad({ state: 'error', message: NOT_FOUND });
-          return;
-        }
-        if (!next.song) return;
-        const updated = parseSharedSong(next.song);
-        replaceSongFromRemote(updated);
-        setLoad({ state: 'ready', song: updated, live: next });
-      } catch {
-        /* 通信できないときは次の機会に */
-      }
-    };
-    const iv = setInterval(() => void tick(), POLL_MS);
-    const onVis = () => void tick();
-    document.addEventListener('visibilitychange', onVis);
+    currentVersion.current = liveVersion;
     return () => {
-      alive = false;
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', onVis);
+      currentVersion.current = undefined;
     };
-  }, [shareId, liveVersion]);
+  }, [liveVersion]);
+  const pollLive = async (since: number) => {
+    try {
+      const next = await fetchLive(shareId, since);
+      if (currentVersion.current !== since) return;
+      if (!next) {
+        setLoad({ state: 'error', message: NOT_FOUND });
+        return;
+      }
+      if (!next.song) return;
+      const updated = parseSharedSong(next.song);
+      replaceSongFromRemote(updated);
+      setLoad({ state: 'ready', song: updated, live: next });
+    } catch {
+      /* 通信できないときは次の機会に */
+    }
+  };
+  useVisiblePoll(liveVersion === undefined ? null : () => void pollLive(liveVersion), POLL_MS, liveVersion);
 
   useSongPlayback(song);
 
@@ -141,11 +128,7 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
     }
   };
 
-  const backButton = (
-    <button className="icon-btn" onClick={() => navigate({ name: 'list' })} aria-label="TAB Sync の曲一覧へ">
-      ←
-    </button>
-  );
+  const backLabel = 'TAB Sync の曲一覧へ';
 
   const live = load.state === 'ready' ? load.live : null;
   const message = importedSong
@@ -156,7 +139,7 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
         ? '編集もできる連動共有です。追加すると、あなたが直した内容もみんなの曲に反映されます。'
         : '閲覧のみの連動共有です。追加すると、オーナーが直した内容が自動で反映されます。';
 
-  const sharedBar = !focus && (
+  const sharedBar = !layout.focus && (
     <div className="shared-bar">
       <p>{message}</p>
       <div className="btn-row">
@@ -181,7 +164,9 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
     return (
       <div className="page">
         <header className="app-header">
-          {backButton}
+          <button className="icon-btn" onClick={() => navigate({ name: 'list' })} aria-label={backLabel}>
+            ←
+          </button>
           <h1 className="app-title">共有された曲</h1>
         </header>
         <div className="splash" role={load.state === 'error' ? 'alert' : undefined}>
@@ -192,45 +177,13 @@ export function SharedSongPage({ kind, shareId }: { kind: ShareKind; shareId: st
   }
 
   return (
-    <div className={cls('page song-page is-shared', landscape && 'is-landscape pad-closed', focus && 'is-focus')}>
-      <header className="app-header">
-        {backButton}
-        <div className="header-title">
-          <span className="header-title-main">{songDisplayTitle(song)}</span>
-          <span className="header-title-sub">
-            {song.artist ? `${song.artist}・` : ''}
-            {song.timeSig}・BPM {song.bpm}
-            {hasTempoChanges(song) ? '〜（変化あり）' : ''}
-          </span>
-        </div>
-        {!focus && (
-          <button
-            className="flow-toggle"
-            onClick={() => updateSettings({ tabFlow: horizontal ? 'wrap' : 'horizontal' })}
-            aria-label={horizontal ? 'TAB譜を折り返して縦にスクロールする' : 'TAB譜を1行にして横に流す'}
-          >
-            {horizontal ? '⇅ 縦に並べる' : '⇆ 横に流す'}
-          </button>
-        )}
-      </header>
-
-      <div className={cls('top-block', landscape && 'is-mini')}>
-        {song.youtube && <VideoPanel videoId={song.youtube.videoId} url={song.youtube.url} />}
-        <TransportBar mini={landscape} focus={focus} />
-        {landscape && loopOpen && !focus && <LoopBar measureCount={song.measures.length} />}
-        {landscape && sharedBar}
-      </div>
-      {!landscape && loopOpen && !focus && <LoopBar measureCount={song.measures.length} />}
-
-      <main
-        className={cls('tab-scroll', horizontal && 'is-horizontal')}
-        onTouchStart={follow.onTouchStart}
-        onWheel={follow.onWheel}
-      >
-        <TabView horizontal={horizontal} dense={dense} />
-      </main>
-
-      {!landscape && sharedBar}
-    </div>
+    <SongScaffold
+      song={song}
+      layout={layout}
+      className={cls('is-shared', layout.landscape && 'pad-closed')}
+      backLabel={backLabel}
+      status={song.artist ? `${song.artist}・` : ''}
+      bottomBar={sharedBar}
+    />
   );
 }

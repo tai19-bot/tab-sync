@@ -1098,22 +1098,6 @@ input.is-invalid {
   color: var(--fg2);
 }
 
-.metro-btn {
-  height: 40px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.metro-btn.is-on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .now-next {
   display: flex;
   align-items: center;
@@ -1143,12 +1127,6 @@ input.is-invalid {
 .now-next .until {
   display: inline;
   margin-left: 6px;
-}
-
-.now-next .bar-pos {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--fg2);
 }
 
 /* ---------- TAB 表示 ---------- */
@@ -1190,9 +1168,11 @@ input.is-invalid {
   --seg-bg: color-mix(in srgb, var(--bg) 82%, #ff9f0a);
 }
 
-/* 小節番号・セクション・メニューの行。下のコード欄と当たり判定が重ならないよう、下に 4px 空ける */
+/*
+ * 小節番号・セクション・メニューの行。下のコード欄と当たり判定が重ならないよう、下に 4px 空ける。
+ * TAB の寸法（高さ・文字サイズ・幅）は下の「TAB の寸法（CSS 変数）」の節で var(--…) から決める
+ */
 .seg-head {
-  height: 30px;
   /* 左右に余白: 隣の小節の「⋯」と小節番号がくっつかないように */
   padding: 0 4px 4px 8px;
   display: flex;
@@ -1202,13 +1182,11 @@ input.is-invalid {
 
 .bar-no {
   min-width: 30px;
-  height: 26px;
   padding: 0 8px;
   border: none;
   border-radius: 6px;
   background: var(--bg2);
   color: var(--fg2);
-  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1243,30 +1221,24 @@ input.is-invalid {
 .bar-menu {
   margin-left: auto;
   min-width: 44px;
-  height: 26px;
   border: none;
   background: none;
   color: var(--fg2);
-  font-size: 18px;
   font-weight: 700;
   line-height: 1;
 }
 
 .seg-chords {
   position: relative;
-  height: 28px;
 }
 
 /* コード名は表示だけ（当たり判定はコード欄全体で取る） */
 .chord-label {
   position: absolute;
   top: 2px;
-  height: 24px;
-  line-height: 24px;
   padding: 0 5px;
   pointer-events: none;
   color: var(--chord);
-  font-size: 15px;
   font-weight: 800;
   white-space: nowrap;
   z-index: 1;
@@ -1295,25 +1267,12 @@ input.is-invalid {
 
 .seg-strings {
   position: relative;
-  height: 192px; /* 32px × 6弦 */
-  /* 各弦の線を 32px 間隔の中央に引く */
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 15.5px,
-    var(--line) 15.5px,
-    var(--line) 16.5px,
-    transparent 16.5px,
-    transparent 32px
-  );
 }
 
 .seg-strings.bl::before,
 .seg-strings.br::after {
   content: '';
   position: absolute;
-  top: 16px;
-  bottom: 16px;
   width: 1.5px;
   background: var(--line-strong);
 }
@@ -1369,7 +1328,6 @@ input.is-invalid {
 
 .cursor-cell {
   position: absolute;
-  height: 28px;
   margin-top: 2px;
   border: 2px solid var(--accent);
   border-radius: 7px;
@@ -1379,12 +1337,7 @@ input.is-invalid {
 
 .fret {
   position: absolute;
-  width: 28px;
-  height: 22px;
-  margin-top: 5px;
-  line-height: 22px;
   text-align: center;
-  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   background: var(--seg-bg);
@@ -1404,12 +1357,7 @@ input.is-invalid {
 
 .rest-mark {
   position: absolute;
-  top: 83px;
-  width: 28px;
-  height: 26px;
-  line-height: 22px;
   text-align: center;
-  font-size: 13px;
   color: var(--fg2);
   border: 1.5px solid var(--fg2);
   border-radius: 6px;
@@ -2035,32 +1983,11 @@ input.is-invalid {
   display: none;
 }
 
-/* ---------- TAB の寸法（CSS 変数）。src/ui/metrics.ts と合わせる ---------- */
-
-.tab-view {
-  --head-h: 30px;
-  --chord-h: 28px;
-  --str-h: 32px;
-  --note-w: 28px;
-  --note-h: 22px;
-  --note-fs: 16px;
-  --chord-fs: 15px;
-  --barno-h: 26px;
-  --barno-fs: 12px;
-}
-
-/* 詰めた表示（再生を見る用）: マス幅と弦の間隔を小さく。数字は 14px の太字で読める大きさを保つ */
-.tab-view.is-dense {
-  --head-h: 22px;
-  --chord-h: 22px;
-  --str-h: 22px;
-  --note-w: 22px;
-  --note-h: 18px;
-  --note-fs: 14px;
-  --chord-fs: 14px;
-  --barno-h: 18px;
-  --barno-fs: 11px;
-}
+/*
+ * ---------- TAB の寸法（CSS 変数） ----------
+ * --head-h / --chord-h / --str-h / --note-w / --note-h / --note-fs / --chord-fs / --barno-h / --barno-fs は
+ * src/ui/metrics.ts（tabCssVars）が .tab-view の style 属性に入れる（通常・詰めた表示とも）。値はここに書かない
+ */
 
 .tab-view .seg-head {
   height: var(--head-h);
@@ -2289,18 +2216,6 @@ input.is-invalid {
 
 .share-sheet p {
   margin: 0;
-}
-
-.share-points {
-  margin: 0;
-  padding-left: 1.2em;
-  color: var(--fg2);
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.share-points li + li {
-  margin-top: 4px;
 }
 
 .share-url {

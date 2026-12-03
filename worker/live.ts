@@ -19,9 +19,12 @@
  *
  * 確認の順番は share.ts と同じ: メソッド → Origin → 回数制限 → 共有の有無 → 合言葉 → 本文。
  * 合言葉のハッシュ計算と本文の読み取りはここで済ませ、Durable Object には結果だけを渡す。
+ * 本文の形はクライアントと共通の src/share/protocol.ts で決めている。
  */
+import type { CreatedLiveResponse, CreateLiveRequest } from '../src/share/protocol';
 import {
   type ShareLimiter,
+  type Unchecked,
   bearerToken,
   enforceRateLimit,
   enforceSameOrigin,
@@ -111,7 +114,7 @@ async function createLive(request: Request, env: LiveEnv, url: URL): Promise<Res
   // 先に本文を検証してから id を決める（曲の id は仮のものを入れておき、後で置き換える）
   const body = parseJsonBody(await readBodyText(request));
   const prepared = prepareSong(songField(body), '');
-  const rawAccess = (body as { access?: unknown }).access;
+  const rawAccess = (body as Unchecked<CreateLiveRequest>).access;
   const access = rawAccess === undefined ? 'view' : readAccess(body);
   const ownerToken = generateToken();
   const ownerTokenHash = await sha256Hex(ownerToken);
@@ -123,7 +126,7 @@ async function createLive(request: Request, env: LiveEnv, url: URL): Promise<Res
     if (res.status !== 201) return res;
     const state = (await res.json()) as LiveState;
     const link = liveUrl(url, id);
-    return json(
+    return json<CreatedLiveResponse>(
       201,
       { id, ownerToken, url: link, version: state.version, access: state.access, updatedAt: state.updatedAt },
       { Location: link },

@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { countBeyondLength, countOffGrid } from '../model/ops';
-import { TapTempo } from '../model/tapTempo';
-import { roundBpm, tempoAt } from '../model/tempo';
+import { parseBpm, tempoAt } from '../model/tempo';
 import { divisionLabel, divisionOptions, lengthLabel, lengthOptions, measureTicks, ticksPerBar } from '../model/time';
 import {
   copyMeasures,
@@ -17,6 +16,7 @@ import {
   useEditor,
 } from '../state/editor';
 import { showToast } from '../state/toast';
+import { BpmField } from './BpmField';
 import { cls, Sheet } from './common';
 
 const SECTION_PRESETS = ['イントロ', 'Aメロ', 'Bメロ', 'サビ', '間奏', 'Cメロ', '大サビ', 'ソロ', 'アウトロ'];
@@ -45,49 +45,27 @@ function TempoField({ mi }: { mi: number }) {
   const before = tempoAt(song, mi - 1);
   const hasMark = mi > 0 && measure.bpm !== undefined && measure.bpm !== before;
   const [text, setText] = useState(String(current));
-  const [tapCount, setTapCount] = useState(0);
-  const tapper = useRef(new TapTempo());
-  const value = Number(text);
-  const ok = Number.isFinite(value) && value >= 20 && value <= 400;
-  const step = (d: number) => setText(String(roundBpm(Math.min(400, Math.max(20, (ok ? value : current) + d)))));
+  const value = parseBpm(text);
 
   return (
-    <div className="field">
-      <label>
-        {mi === 0 ? '曲の最初のBPM' : 'この小節からBPMを変える'}
-        {mi > 0 && (hasMark ? `（${before} → ${current}）` : `（今は ${current}）`)}
-      </label>
-      <div className="bpm-row">
-        <button className="btn" onClick={() => step(-1)}>
-          −
-        </button>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={text}
-          onChange={(e) => setText(e.target.value.replace(/[^0-9.]/g, ''))}
-          className={ok ? '' : 'is-invalid'}
-          aria-label="BPM"
-        />
-        <button className="btn" onClick={() => step(1)}>
-          ＋
-        </button>
-        <button
-          className="btn tap-btn"
-          onClick={() => {
-            const v = tapper.current.tap(performance.now());
-            setTapCount(tapper.current.count);
-            if (v !== null) setText(String(v));
-          }}
-        >
-          タップ{tapCount > 0 ? `（${tapCount}）` : ''}
-        </button>
-      </div>
+    <BpmField
+      label={
+        <>
+          {mi === 0 ? '曲の最初のBPM' : 'この小節からBPMを変える'}
+          {mi > 0 && (hasMark ? `（${before} → ${current}）` : `（今は ${current}）`)}
+        </>
+      }
+      ariaLabel="BPM"
+      text={text}
+      onTextChange={setText}
+      fallback={current}
+    >
       <div className="btn-row" style={{ marginTop: 8 }}>
         <button
           className="btn primary"
-          disabled={!ok || value === current}
+          disabled={value === null || value === current}
           onClick={() => {
+            if (value === null) return;
             setMeasureTempoAt(mi, value);
             showToast(mi === 0 ? `曲の最初のBPMを ${value} にしました` : `${mi + 1}小節目から BPM ${value} にしました`);
           }}
@@ -109,7 +87,7 @@ function TempoField({ mi }: { mi: number }) {
       <p className="field-hint">
         曲の途中でテンポが変わるときは、変わる小節で設定します。次の変更まで同じテンポが続きます。TAB音・YouTubeの同期・メトロノームに反映されます。
       </p>
-    </div>
+    </BpmField>
   );
 }
 

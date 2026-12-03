@@ -65,6 +65,31 @@ export function roundBpm(bpm: number): number {
   return Math.round(bpm * 100) / 100;
 }
 
+/** 入力できる BPM の範囲（曲の最初の BPM・小節ごとのテンポ変更で共通） */
+export const BPM_MIN = 20;
+export const BPM_MAX = 400;
+
+/**
+ * BPM 入力欄の文字列を BPM にする（roundBpm で小数2桁に丸める）。
+ * 空・数値でない・丸めた値が BPM_MIN〜BPM_MAX の外なら null。
+ */
+export function parseBpm(text: string): number | null {
+  if (text.trim() === '') return null;
+  const v = Number(text);
+  if (!Number.isFinite(v)) return null;
+  const bpm = roundBpm(v);
+  return bpm >= BPM_MIN && bpm <= BPM_MAX ? bpm : null;
+}
+
+/**
+ * ±ボタン: 今の入力（不正なら fallback）に delta を足し、BPM_MIN〜BPM_MAX に収めて roundBpm で丸める。
+ * 小数は保つ（97.3 → 98.3）。
+ */
+export function stepBpm(text: string, fallback: number, delta: number): number {
+  const base = parseBpm(text) ?? fallback;
+  return roundBpm(Math.min(BPM_MAX, Math.max(BPM_MIN, base + delta)));
+}
+
 /**
  * テンポの印を整理する（意味は変えない）:
  * - 1小節目の印は「曲の最初の BPM」に移す（曲の情報の BPM で編集できるように）
