@@ -74,7 +74,11 @@ function scheduleRange(tl: Timeline, anc: Anchor, until: number): void {
     notes.forEach((n, k) => {
       const t = when + k * STRUM_SEC;
       if (n.midi === null) playMute(OPEN_STRING_MIDI[n.string], t);
-      else playPluck(n.midi, t, ev.duration - k * STRUM_SEC, notes.length > 3 ? 0.26 : 0.34);
+      else
+        playPluck(n.midi, t, ev.duration - k * STRUM_SEC, notes.length > 3 ? 0.26 : 0.34, {
+          tech: n.tech,
+          fromMidi: n.fromMidi,
+        });
     });
   }
   const metronome = usePlayback.getState().metronome;

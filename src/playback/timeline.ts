@@ -5,7 +5,7 @@
  */
 import { barDurations, barStartTimes, barTickLengths } from '../model/tempo';
 import { ticksPerBar, ticksPerBeat } from '../model/time';
-import type { Song } from '../model/types';
+import type { Song, Technique } from '../model/types';
 
 /** 標準チューニングの開放弦の MIDI ノート番号 [1弦 E4 … 6弦 E2] */
 export const OPEN_STRING_MIDI = [64, 59, 55, 50, 45, 40] as const;
@@ -13,8 +13,41 @@ export const OPEN_STRING_MIDI = [64, 59, 55, 50, 45, 40] as const;
 export interface TimedNote {
   /** 0 = 1弦 … 5 = 6弦 */
   string: number;
-  /** null = ミュート（×） */
+  /** null = ミュート（×）。ハーモニクスは実際に鳴る高さ */
   midi: number | null;
+  /** 奏法（無ければ普通にはじく） */
+  tech?: Technique;
+  /**
+   * 鳴り始めの高さ（スライド・ハンマリング・プリング = 同じ弦で直前に鳴った音、ベンドを戻す = 上げた高さ）。
+   * ここから midi へ音程を動かす。無ければ midi から鳴らす
+   */
+  fromMidi?: number;
+}
+
+/**
+ * ハーモニクスで鳴る高さ。12・7・5 フレットなどは自然ハーモニクス（開放弦の倍音）、
+ * それ以外は押さえた音の1オクターブ上（人工ハーモニクス）
+ */
+const NATURAL_HARMONIC: Record<number, number> = { 12: 12, 7: 19, 19: 19, 5: 24, 24: 24, 4: 28, 9: 28, 16: 28 };
+export function harmonicMidi(openMidi: number, fret: number): number {
+  return openMidi + (NATURAL_HARMONIC[fret] ?? fret + 12);
+}
+
+/** 直前の音から音程を動かす奏法の、鳴り始めの高さ */
+function startMidi(tech: Technique, midi: number, prev: { midi: number; tech?: Technique } | undefined): number | undefined {
+  switch (tech) {
+    case 'slideUp':
+      return prev && prev.midi !== midi ? prev.midi : midi - 2; // 前の音が無ければ下から滑り込む
+    case 'slideDown':
+      return prev && prev.midi !== midi ? prev.midi : midi + 2;
+    case 'hammer':
+    case 'pull':
+      return undefined; // 弾き直さないだけ（音程はすぐ変わる）
+    case 'release':
+      return midi + (prev?.tech === 'bendHalf' ? 1 : 2);
+    default:
+      return undefined;
+  }
 }
 
 export interface TimedEvent {
@@ -57,6 +90,8 @@ export function buildTimeline(song: Song, tempoFactor = 1): Timeline {
   const barStart = barStartTimes(barDur);
   const events: TimedEvent[] = [];
   const beats: TimedBeat[] = [];
+  /** 弦ごとに、直前に鳴った音（スライドなどの元の高さ） */
+  const lastOnString: ({ midi: number; tech?: Technique } | undefined)[] = [];
   song.measures.forEach((m, mi) => {
     const len = barTicks[mi];
     const tickSec = barDur[mi] / len;
@@ -67,7 +102,21 @@ export function buildTimeline(song: Song, tempoFactor = 1): Timeline {
       const notes: TimedNote[] = [];
       e.strings.forEach((f, s) => {
         if (f === null) return;
-        notes.push({ string: s, midi: f === 'x' ? null : OPEN_STRING_MIDI[s] + f });
+        if (f === 'x') {
+          notes.push({ string: s, midi: null });
+          lastOnString[s] = undefined;
+          return;
+        }
+        const tech = e.techs?.[s] ?? undefined;
+        const midi = tech === 'harmonic' ? harmonicMidi(OPEN_STRING_MIDI[s], f) : OPEN_STRING_MIDI[s] + f;
+        const note: TimedNote = { string: s, midi };
+        if (tech) {
+          note.tech = tech;
+          const from = startMidi(tech, midi, lastOnString[s]);
+          if (from !== undefined) note.fromMidi = from;
+        }
+        notes.push(note);
+        lastOnString[s] = { midi, tech };
       });
       if (notes.length === 0) return;
       events.push({ mi, tick: e.tick, time: barStart[mi] + e.tick * tickSec, duration: (endTick - e.tick) * tickSec, notes });

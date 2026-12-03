@@ -6,6 +6,8 @@
  * - iOS は AudioContext をタップの中で作る／再開する必要がある（ensureAudio をタップ直後に呼ぶ）。
  */
 
+import type { Technique } from '../model/types';
+
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
@@ -101,24 +103,173 @@ function track(src: AudioScheduledSourceNode, gain: GainNode): void {
   };
 }
 
-/** 弦をはじく。duration 秒で止める（次の音・休符・小節の終わり） */
-export function playPluck(midi: number, when: number, duration: number, velocity = 0.32): void {
+/** 奏法ごとの鳴らし方 */
+export interface PluckOptions {
+  tech?: Technique;
+  /** 鳴り始めの高さ（スライド・ベンドを戻す）。ここから midi へ音程を動かす */
+  fromMidi?: number;
+}
+
+/**
+ * peak から時定数 tau で減衰させ、end で 0 にする（end の時点の値を計算して置くので、つなぎ目でプチッと鳴らない）
+ */
+function decayTo0(g: AudioParam, peak: number, from: number, tau: number, end: number): void {
+  g.setTargetAtTime(0, from, tau);
+  const t = Math.max(from, end - 0.02);
+  g.setValueAtTime(peak * Math.exp(-(t - from) / tau), t);
+  g.linearRampToValueAtTime(0, end + 0.02);
+}
+
+/** 半音 st 個分の playbackRate の倍率 */
+const semis = (st: number) => 2 ** (st / 12);
+
+/** 弦をはじく。duration 秒で止める（次の音・休符・小節の終わり）。opts.tech で奏法を再現する */
+export function playPluck(midi: number, when: number, duration: number, velocity = 0.32, opts: PluckOptions = {}): void {
   if (!ctx || !master) return;
+  const { tech, fromMidi } = opts;
+  if (tech === 'harmonic') {
+    playHarmonic(midi, when, duration, velocity);
+    return;
+  }
   const { buffer, rate } = pluck(ctx, midi);
   const src = ctx.createBufferSource();
   src.buffer = buffer;
-  src.playbackRate.value = rate;
+  const pr = src.playbackRate;
   const gain = ctx.createGain();
   const natural = buffer.duration / rate;
-  const end = when + Math.max(0.03, Math.min(duration, natural));
-  gain.gain.setValueAtTime(velocity, when);
-  gain.gain.setValueAtTime(velocity, Math.max(when, end - 0.03));
-  gain.gain.linearRampToValueAtTime(0, end + 0.02);
-  src.connect(gain);
+  let end = when + Math.max(0.03, Math.min(duration, natural));
+  let vel = velocity;
+  /** はじき直さない音（h/p・スライド・ベンド戻し）は、アタックの「カチッ」を和らげる */
+  let soft = false;
+  let filterHz: number | null = null;
+  /** 音程を動かす時間（ベンド・戻し） */
+  const bendSec = Math.min(0.25, Math.max(0.08, duration * 0.3));
+  let lfo: OscillatorNode | null = null;
+
+  pr.setValueAtTime(rate, when);
+  switch (tech) {
+    case 'hammer':
+    case 'pull':
+      vel *= 0.6;
+      soft = true;
+      filterHz = 2200;
+      break;
+    case 'slideUp':
+    case 'slideDown': {
+      vel *= 0.7;
+      soft = true;
+      filterHz = 2600;
+      const from = fromMidi ?? midi;
+      pr.setValueAtTime(rate * semis(from - midi), when);
+      pr.exponentialRampToValueAtTime(rate, when + Math.min(0.09, Math.max(0.03, duration * 0.4)));
+      break;
+    }
+    case 'bendHalf':
+    case 'bendFull': {
+      const up = tech === 'bendHalf' ? 1 : 2;
+      const t0 = when + Math.min(0.04, duration * 0.15);
+      pr.setValueAtTime(rate, t0);
+      pr.exponentialRampToValueAtTime(rate * semis(up), t0 + bendSec);
+      break;
+    }
+    case 'release': {
+      vel *= 0.6;
+      soft = true;
+      filterHz = 2600;
+      const from = fromMidi ?? midi + 2;
+      const t0 = when + Math.min(0.03, duration * 0.1);
+      pr.setValueAtTime(rate * semis(from - midi), when);
+      pr.setValueAtTime(rate * semis(from - midi), t0);
+      pr.exponentialRampToValueAtTime(rate, t0 + bendSec);
+      break;
+    }
+    case 'vibrato': {
+      // 約 5.5Hz で ±1/4 半音ほど揺らす（鳴り始めは揺らさず、少しずつ深く）
+      lfo = ctx.createOscillator();
+      lfo.frequency.value = 5.5;
+      const depth = ctx.createGain();
+      const d = rate * (semis(0.3) - 1);
+      depth.gain.setValueAtTime(0, when);
+      depth.gain.setValueAtTime(0, when + Math.min(0.12, duration * 0.2));
+      depth.gain.linearRampToValueAtTime(d, when + Math.min(0.4, Math.max(0.15, duration * 0.5)));
+      lfo.connect(depth);
+      depth.connect(pr);
+      break;
+    }
+    case 'palmMute':
+      // 手のひらで弦を押さえた、詰まった短い音
+      vel *= 0.9;
+      filterHz = 900;
+      end = Math.min(end, when + 0.25);
+      break;
+    case 'ghost':
+      vel *= 0.35;
+      filterHz = 1500;
+      end = Math.min(end, when + 0.15);
+      break;
+  }
+
+  if (soft) {
+    gain.gain.setValueAtTime(0, when);
+    gain.gain.linearRampToValueAtTime(vel, when + 0.008);
+  } else {
+    gain.gain.setValueAtTime(vel, when);
+  }
+  if (tech === 'palmMute') {
+    decayTo0(gain.gain, vel, when + 0.01, 0.06, end);
+  } else {
+    gain.gain.setValueAtTime(vel, Math.max(when + 0.008, end - 0.03));
+    gain.gain.linearRampToValueAtTime(0, end + 0.02);
+  }
+
+  let out: AudioNode = src;
+  if (filterHz !== null) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = filterHz;
+    lp.Q.value = 0.5;
+    src.connect(lp);
+    out = lp;
+  }
+  out.connect(gain);
   gain.connect(master);
   src.start(when);
   src.stop(end + 0.05);
+  if (lfo) {
+    lfo.start(when);
+    lfo.stop(end + 0.05);
+  }
   track(src, gain);
+}
+
+/** ハーモニクス: 倍音だけの澄んだ高い音（正弦波＋かすかな2倍音、ゆっくり減衰） */
+function playHarmonic(midi: number, when: number, duration: number, velocity: number): void {
+  if (!ctx || !master) return;
+  const freq = midiToFreq(midi);
+  const end = when + Math.max(0.05, Math.min(duration, 2.5));
+  const gain = ctx.createGain();
+  const peak = velocity * 0.7;
+  gain.gain.setValueAtTime(0, when);
+  gain.gain.linearRampToValueAtTime(peak, when + 0.004);
+  decayTo0(gain.gain, peak, when + 0.004, 0.7, end);
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  const osc2 = ctx.createOscillator();
+  osc2.type = 'sine';
+  osc2.frequency.value = freq * 2;
+  const g2 = ctx.createGain();
+  g2.gain.value = 0.12;
+  osc.connect(gain);
+  osc2.connect(g2);
+  g2.connect(gain);
+  gain.connect(master);
+  osc.start(when);
+  osc2.start(when);
+  osc.stop(end + 0.05);
+  osc2.stop(end + 0.05);
+  track(osc, gain);
+  track(osc2, gain);
 }
 
 /** ミュート（×）: 短い「チャッ」という音 */
