@@ -15,7 +15,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
         // 共有 API（/api/...）は Service Worker を通さない
-        navigateFallbackDenylist: [/^/api//],
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         // YouTube などアプリ外の通信には関わらない（キャッシュしない）
       },
