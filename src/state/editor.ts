@@ -79,6 +79,8 @@ interface EditorState {
   selection: Selection | null;
   clipboard: Clip | null;
   saveState: SaveState;
+  /** 共有リンクで見ている曲（編集・保存しない） */
+  readOnly: boolean;
 }
 
 const HISTORY_LIMIT = 200;
@@ -97,6 +99,7 @@ export const useEditor = create<EditorState>(() => ({
   selection: null,
   clipboard: null,
   saveState: 'saved',
+  readOnly: false,
 }));
 
 const get = useEditor.getState;
@@ -111,6 +114,7 @@ function inputSettings() {
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 function scheduleSave(): void {
+  if (get().readOnly) return;
   set({ saveState: 'pending' });
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => void flushSave(), SAVE_DELAY_MS);
@@ -119,8 +123,8 @@ function scheduleSave(): void {
 export async function flushSave(): Promise<void> {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const { song, saveState } = get();
-  if (!song || saveState === 'saved') return;
+  const { song, saveState, readOnly } = get();
+  if (!song || readOnly || saveState === 'saved') return;
   set({ saveState: 'saving' });
   try {
     await putSong(song);
@@ -134,7 +138,10 @@ export async function flushSave(): Promise<void> {
 
 // ---------- 開く・閉じる ----------
 
-export function openSong(song: Song): void {
+/**
+ * 曲を開く。readOnly = 共有リンクで見ている曲（編集・端末への保存をしない。入力パッドは閉じておく）
+ */
+export function openSong(song: Song, { readOnly = false }: { readOnly?: boolean } = {}): void {
   clearTimeout(saveTimer);
   const order = inputSettings().stringOrder;
   set({
@@ -142,10 +149,11 @@ export function openSong(song: Song): void {
     cursor: clampCursor(song, { mi: 0, tick: 0, string: stringSequence(order)[0] }),
     past: [],
     future: [],
-    padMode: 'fret',
+    padMode: readOnly ? 'hidden' : 'fret',
     chordTarget: null,
     selection: null,
     saveState: 'saved',
+    readOnly,
   });
 }
 
@@ -168,8 +176,8 @@ export async function loadClipboard(): Promise<void> {
 type Change = (song: Song, cursor: Cursor) => { song: Song; cursor?: Cursor };
 
 function commit(change: Change): void {
-  const { song, cursor, past } = get();
-  if (!song) return;
+  const { song, cursor, past, readOnly } = get();
+  if (!song || readOnly) return;
   const r = change(song, cursor);
   const nextCursor = clampCursor(r.song, r.cursor ?? cursor);
   if (r.song === song) {
@@ -256,6 +264,7 @@ export function moveStep(delta: -1 | 1): void {
 }
 
 export function setPadMode(padMode: PadMode): void {
+  if (get().readOnly) return;
   set({ padMode });
 }
 

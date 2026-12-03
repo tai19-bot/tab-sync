@@ -12,6 +12,7 @@ import {
   closePad,
   closeSheet,
   expect,
+  fakeShareApi,
   importBackup,
   makeBackup,
   openApp,
@@ -43,6 +44,7 @@ const VIDEO_REF = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId:
 
 /** 曲一覧に検査用の2曲（TAB音の曲・動画の曲。セクション・テンポ変更・弱起・16分割・コードあり）を読み込む */
 async function loadFixture(page: Page): Promise<void> {
+  await fakeShareApi(page, new Map());
   await openApp(page);
   await importBackup(page, makeBackup([richSong(SYNTH), richSong(VIDEO, VIDEO_REF)]), [SYNTH, VIDEO]);
 }
@@ -150,6 +152,40 @@ const STATES: State[] = [
     scroll: '.tab-scroll',
   },
   { key: 'video-pad-closed', name: '動画の曲・入力パッドを閉じている', enter: closePad, scroll: '.tab-scroll' },
+  {
+    key: 'share-sheet',
+    name: 'リンクで共有（共有リンクを作った後のシート）',
+    enter: async (page) => {
+      await page.getByRole('button', { name: '曲のメニュー' }).click();
+      await page.getByRole('button', { name: 'リンクで共有する' }).click();
+      const sheet = page.getByRole('dialog', { name: 'リンクで共有' });
+      await sheet.getByRole('button', { name: '共有リンクを作る' }).click();
+      await expect(sheet.getByRole('button', { name: '共有をやめる' })).toBeVisible();
+    },
+    leave: closeSheet,
+    scroll: null,
+  },
+  {
+    key: 'shared-view',
+    name: '共有リンクで見ている曲（見るだけ）',
+    enter: async (page) => {
+      await page.goto('/s/share0000');
+      await expect(page.locator('.song-page.is-shared')).toBeVisible();
+      await page.locator('.video-error').waitFor({ timeout: 8_000 }).catch(() => undefined);
+    },
+    scroll: '.tab-scroll',
+  },
+  {
+    key: 'link-sheet',
+    name: '曲一覧の「リンクから追加」シート',
+    enter: async (page) => {
+      await page.getByRole('button', { name: 'TAB Sync の曲一覧へ' }).click();
+      await page.getByRole('button', { name: 'リンクから追加' }).click();
+      await expect(page.getByRole('dialog', { name: 'リンクから追加' })).toBeVisible();
+    },
+    leave: closeSheet,
+    scroll: null,
+  },
 ];
 
 /**

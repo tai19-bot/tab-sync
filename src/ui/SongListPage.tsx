@@ -4,6 +4,8 @@ import type { Song } from '../model/types';
 import { parseBackupText, reassignSongId } from '../model/validate';
 import { addSong, addSongs, removeSong, sortedSongs, useLibrary } from '../state/library';
 import { mergePalette, updateSettings, useSettings } from '../state/settings';
+import { parseShareLink } from '../share/api';
+import { stopSharing, useShares } from '../share/shares';
 import { showToast } from '../state/toast';
 import { backupFileName, deliverJson, makeBackup } from '../storage/backup';
 import { Sheet, formatDate } from './common';
@@ -30,6 +32,9 @@ export function SongListPage() {
   const [creating, setCreating] = useState(false);
   const [menuSong, setMenuSong] = useState<Song | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkText, setLinkText] = useState('');
+  const shared = useShares((st) => st.bySong);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const daysSinceBackup = lastBackupAt ? Math.floor((Date.now() - lastBackupAt) / DAY) : null;
@@ -62,10 +67,21 @@ export function SongListPage() {
     showToast(`${incoming.length}曲を読み込みました${added ? `（パレット ${added} 件追加）` : ''}`);
   };
 
+  const linkId = parseShareLink(linkText);
+  const openLink = () => {
+    if (!linkId) return;
+    setLinkOpen(false);
+    setLinkText('');
+    navigate({ name: 'shared', id: linkId });
+  };
+
   return (
     <div className="page">
       <header className="app-header">
         <h1 className="app-title">TAB Sync</h1>
+        <button className="btn small" onClick={() => setLinkOpen(true)}>
+          リンクから追加
+        </button>
         <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="設定">
           ⚙
         </button>
@@ -99,7 +115,10 @@ export function SongListPage() {
           songs.map((s) => (
             <div key={s.id} className="song-card">
               <button className="song-card-main" onClick={() => navigate({ name: 'song', id: s.id })}>
-                <div className="song-title">{songDisplayTitle(s)}</div>
+                <div className="song-title">
+                  {songDisplayTitle(s)}
+                  {shared[s.id] && <span className="share-pill">共有中</span>}
+                </div>
                 <div className="song-meta">
                   {s.artist && <span>{s.artist}・</span>}
                   {s.measures.length}小節・{s.timeSig}・BPM {s.bpm}
@@ -150,7 +169,17 @@ export function SongListPage() {
             <button
               className="danger"
               onClick={async () => {
-                if (!window.confirm(`「${songDisplayTitle(menuSong)}」を削除しますか？\nこの操作は元に戻せません。`)) return;
+                const isShared = !!useShares.getState().bySong[menuSong.id];
+                const note = isShared ? '\n共有リンクも止まり、見られなくなります。' : '';
+                if (!window.confirm(`「${songDisplayTitle(menuSong)}」を削除しますか？\nこの操作は元に戻せません。${note}`)) return;
+                if (isShared) {
+                  try {
+                    await stopSharing(menuSong.id);
+                  } catch (e) {
+                    showToast(`共有を止められなかったため、削除をやめました: ${e instanceof Error ? e.message : String(e)}`, 6000);
+                    return;
+                  }
+                }
                 await removeSong(menuSong.id);
                 setMenuSong(null);
                 showToast('削除しました');
@@ -160,6 +189,34 @@ export function SongListPage() {
             </button>
           </div>
         )}
+      </Sheet>
+
+      <Sheet open={linkOpen} title="リンクから追加" onClose={() => setLinkOpen(false)}>
+        <form
+          className="share-sheet"
+          onSubmit={(e) => {
+            e.preventDefault();
+            openLink();
+          }}
+        >
+          <p className="field-hint">
+            送ってもらった共有リンクを貼り付けてください。開いた画面の「自分のアプリに追加」で、自分の曲として追加できます。
+          </p>
+          <input
+            className="share-url"
+            type="url"
+            inputMode="url"
+            value={linkText}
+            onChange={(e) => setLinkText(e.target.value)}
+            placeholder="https://…/s/…"
+            aria-label="共有リンク"
+            autoComplete="off"
+          />
+          {linkText.trim() !== '' && !linkId && <p className="field-error">共有リンクの形ではありません</p>}
+          <button className="btn primary block" type="submit" disabled={!linkId}>
+            開く
+          </button>
+        </form>
       </Sheet>
 
       <SettingsSheet

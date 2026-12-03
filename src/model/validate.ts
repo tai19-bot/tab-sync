@@ -145,3 +145,21 @@ export function parseBackupText(text: string): ParsedBackup {
 export function reassignSongId(song: Song): Song {
   return { ...song, id: newId() };
 }
+
+/**
+ * 共有リンクから受け取った曲を確かめて、このアプリで扱える形にする。
+ * 失敗時は日本語メッセージの Error を投げる（新しい版のアプリで作られた曲は FutureSchemaError）
+ */
+export function parseSharedSong(raw: unknown): Song {
+  const future = findFutureVersion(raw);
+  if (future !== null) throw new FutureSchemaError(future);
+  const r = songSchema.safeParse(raw);
+  if (!r.success) throw new Error('共有された曲のデータが壊れているため、開けませんでした。');
+  return normalizeSong(r.data as Song);
+}
+
+/** 共有された曲を、自分の曲として追加する形にする（新しいID・今の時刻。曲名などはそのまま） */
+export function copyAsMySong(shared: Song): Song {
+  const now = Date.now();
+  return { ...structuredClone(shared), id: newId(), createdAt: now, updatedAt: now };
+}

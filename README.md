@@ -47,12 +47,17 @@ src/
   sync/      YouTube の時刻 ⇔ 小節（syncMap.ts）、動画の時計の補間（videoClock.ts）
   youtube/   YouTube IFrame Player の読み込みと操作
   storage/   IndexedDB・JSON 書き出し・端末の保存状態
+  share/     リンクで共有（api.ts = /api/shares との通信、shares.ts = 共有した曲の記録と合言葉）
   state/     Zustand ストア（編集・履歴・自動保存、曲一覧、設定とパレット）
   ui/        画面とコンポーネント
     layout.ts        TAB の並べ方の計算（折り返し・横に流す・詰めた表示）
     useSongLayout.ts 曲の画面の並べ方の判定（縦・横向き・再生中など）
     useTabFollow.ts  譜面のスクロールの追従
-e2e/         画面の自動テスト（Playwright）
+    useSongPlayback.ts 曲を表示している間の再生まわりの準備（曲の画面・共有の画面で共通）
+    SharedSongPage.tsx 共有リンク（/s/<id>）で開いた曲（見るだけ・自分のアプリに追加）
+worker/      Cloudflare Worker（/api/shares だけを扱う。それ以外は dist/ の静的ファイル）
+  share.ts       共有 API 本体（KV に保存・合言葉はハッシュで保存・回数制限・Origin 確認）
+e2e/         画面の自動テスト（Playwright。共有 API はテスト内の偽物に置き換える）
 ```
 
 ## 実装状況
@@ -65,5 +70,5 @@ e2e/         画面の自動テスト（Playwright）
 - [x] TAB を横に流す表示、スマホ横向きの画面、再生中のシンプル表示・詰めた表示
 - [x] 開発の土台: Git、画面の自動テスト、保存形式の変換の仕組み、軽量化
 - [x] PWA: オフライン起動・更新のお知らせ・保存の状態の表示
-- [ ] 他の人への共有（次に検討）
+- [x] リンクで共有（アプリが無くても見られる・自分のアプリに追加して編集・更新と停止）
 - [ ] 表示モード（五線譜、alphaTab）※保留

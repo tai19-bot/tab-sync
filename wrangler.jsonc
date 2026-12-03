@@ -4,9 +4,23 @@
   // 端末内データはURL単位で保存されるため、運用開始後は変更しないこと。
   "name": "tab-sync",
   "compatibility_date": "2026-11-01",
-  // Workerスクリプトなし。dist/ の静的ファイルだけを配信する
+  // Workerスクリプトは共有API（/api/*）だけを扱う。それ以外は dist/ の静的ファイルをそのまま配信する
+  "main": "worker/index.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // /api/* だけ先に Worker に渡す（それ以外は静的ファイル優先）
+    "run_worker_first": ["/api/*"]
+  },
+  // 共有された曲だけをここに保存する（曲は通常、端末内にだけ保存される）
+  "kv_namespaces": [{ "binding": "SHARES", "id": "0e46016d6cad48c78733131873ff56c2" }],
+  // 共有APIの書き込み（作成・更新・削除）の回数制限: IPごとに 60秒で30回まで
+  "ratelimits": [
+    {
+      "name": "SHARE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 30, "period": 60 }
+    }
+  ]
 }

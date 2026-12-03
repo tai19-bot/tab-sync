@@ -23,6 +23,7 @@ export function TransportBar({ mini = false, focus = false }: { mini?: boolean; 
   const song = useEditor((s) => s.song)!;
   const cursorMi = useEditor((s) => s.cursor.mi);
   const padMode = useEditor((s) => s.padMode);
+  const readOnly = useEditor((s) => s.readOnly);
   const hasVideo = song.youtube !== null;
   const source = useTransport((s) => (hasVideo ? s.source : 'synth'));
   const loopOpen = useTransport((s) => s.loopOpen);
@@ -128,12 +129,15 @@ export function TransportBar({ mini = false, focus = false }: { mini?: boolean; 
 
   const toolButton =
     source === 'video' ? (
+      // 共有リンクで見ているときは同期ポイントを変えられないので出さない
+      !readOnly && (
       <button
         className={cls('tool-btn', padMode === 'sync' && 'is-open')}
         onClick={() => setPadMode(padMode === 'sync' ? 'fret' : 'sync')}
       >
         同期
       </button>
+      )
     ) : (
       <button className={cls('tool-btn', metronome && 'is-on')} onClick={toggleMetronome} aria-label="メトロノーム">
         メトロ

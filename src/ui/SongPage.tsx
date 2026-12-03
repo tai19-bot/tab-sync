@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react';
 import { songDisplayTitle } from '../model/song';
 import { hasTempoChanges } from '../model/tempo';
-import { clampLoop, setLoopRange } from '../playback/loop';
-import { stopPlayback, updatePlayingSong } from '../playback/player';
-import { setTransportSource, useTransport } from '../playback/transport';
-import { updateSettings, useSettings } from '../state/settings';
+import { setLoopRange } from '../playback/loop';
+import { useTransport } from '../playback/transport';
+import { updateSettings } from '../state/settings';
 import { showToast } from '../state/toast';
-import { buildSyncMap } from '../sync/syncMap';
-import { setDisplayOffset, setSyncMap } from '../youtube/video';
 import {
   addMeasuresAtEnd,
   clearSelection,
-  closeSong,
   copyMeasures,
   deleteMeasureRange,
   duplicateMeasureRange,
@@ -21,6 +17,7 @@ import {
   useEditor,
 } from '../state/editor';
 import { useLibrary } from '../state/library';
+import { useShares } from '../share/shares';
 import { ChordPad } from './ChordPad';
 import { cls, Sheet } from './common';
 import { FretPad } from './FretPad';
@@ -32,7 +29,9 @@ import { exportSongs } from './SongListPage';
 import { TabView } from './TabView';
 import { SyncPanel } from './SyncPanel';
 import { LoopBar, TransportBar } from './TransportBar';
+import { ShareSheet } from './ShareSheet';
 import { useSongLayout } from './useSongLayout';
+import { useSongPlayback } from './useSongPlayback';
 import { useTabFollow } from './useTabFollow';
 import { VideoPanel } from './VideoPanel';
 
@@ -50,7 +49,8 @@ export function SongPage({ id }: { id: string }) {
   const [songMenu, setSongMenu] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const offsetMs = useSettings((s) => s.settings.displayOffsetMs);
+  const [shareOpen, setShareOpen] = useState(false);
+  const sharing = useShares((st) => !!st.bySong[id]);
   const loopOpen = useTransport((s) => s.loopOpen);
   const { landscape, horizontal, mini, compactPad, focus, dense } = useSongLayout(!!song?.youtube, padMode, selection);
   const follow = useTabFollow({ cursor, chordTarget, padMode, horizontal });
@@ -62,33 +62,7 @@ export function SongPage({ id }: { id: string }) {
     if (saved && useEditor.getState().song !== saved) openSong(saved);
   }, [id]);
 
-  // 動画が登録されている曲は、再生バーを「動画」にする（あとから URL を登録したときも）
-  const videoId = song?.youtube?.videoId ?? null;
-  useEffect(() => {
-    setTransportSource(videoId ? 'video' : 'synth');
-  }, [videoId]);
-
-  // 同期ポイント・BPM・小節が変わったら、動画の時刻 ⇔ 小節の対応を作り直す
-  useEffect(() => {
-    if (!song) return;
-    setSyncMap(buildSyncMap(song));
-    clampLoop(song.measures.length);
-  }, [song]);
-
-  useEffect(() => setDisplayOffset(offsetMs), [offsetMs]);
-
-  useEffect(
-    () => () => {
-      stopPlayback();
-      void closeSong();
-    },
-    [],
-  );
-
-  // 再生中に編集したら、その内容ですぐ鳴らす
-  useEffect(() => {
-    if (song) updatePlayingSong(song);
-  }, [song]);
+  useSongPlayback(song);
 
   if (!stored) {
     return (
@@ -244,6 +218,14 @@ export function SongPage({ id }: { id: string }) {
           >
             曲の情報（曲名・BPM・拍子・YouTube）
           </button>
+          <button
+            onClick={() => {
+              setSongMenu(false);
+              setShareOpen(true);
+            }}
+          >
+            {sharing ? 'リンクで共有（共有中）' : 'リンクで共有する'}
+          </button>
           <button onClick={() => void exportSongs([song], false)}>この曲をJSONで書き出す</button>
           <button
             onClick={() => {
@@ -256,6 +238,7 @@ export function SongPage({ id }: { id: string }) {
         </div>
       </Sheet>
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} song={song} />
     </div>
   );
 }

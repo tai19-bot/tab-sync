@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { loadShares } from './share/shares';
 import { loadClipboard } from './state/editor';
 import { loadLibrary, useLibrary } from './state/library';
 import { loadSettings, useSettings } from './state/settings';
@@ -7,6 +8,7 @@ import { Toast } from './ui/common';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { UpdatePrompt } from './ui/UpdatePrompt';
 import { useRoute } from './ui/router';
+import { SharedSongPage } from './ui/SharedSongPage';
 import { SongListPage } from './ui/SongListPage';
 import { SongPage } from './ui/SongPage';
 
@@ -20,11 +22,15 @@ export function App() {
     void loadLibrary();
     void loadSettings().catch(() => useSettings.setState({ loaded: true }));
     void loadClipboard();
+    void loadShares();
     void requestPersistentStorage();
   }, []);
 
   let body;
-  if (loadError) {
+  if (route.name === 'shared' && settingsLoaded && (libLoaded || loadError)) {
+    // 共有リンクは、端末内の保存領域が使えなくても見られるようにする（追加だけができない）
+    body = <SharedSongPage key={route.id} shareId={route.id} />;
+  } else if (loadError) {
     body = (
       <div className="splash">
         <p>{loadError}</p>

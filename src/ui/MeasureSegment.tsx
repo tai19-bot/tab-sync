@@ -23,7 +23,8 @@ interface Props extends Segment {
   dense: boolean;
   onCellTap: (mi: number, tick: number, string: number) => void;
   onChordTap: (mi: number, tick: number) => void;
-  onMenu: (mi: number) => void;
+  /** 小節のメニュー（無ければ ⋯ を出さない＝共有リンクで見ているとき） */
+  onMenu?: (mi: number) => void;
   onBarTap: (mi: number) => void;
 }
 
@@ -124,9 +125,11 @@ function MeasureSegmentImpl({
             </button>
             {measure.bpm !== undefined && <span className="tempo-mark">♩={measure.bpm}</span>}
             {measure.lengthTicks !== undefined && <span className="len-mark">{lengthLabel(ts, measure.lengthTicks)}</span>}
-            <button className="bar-menu" onClick={() => onMenu(mi)} aria-label={`${mi + 1}小節目のメニュー`}>
-              ⋯
-            </button>
+            {onMenu && (
+              <button className="bar-menu" onClick={() => onMenu(mi)} aria-label={`${mi + 1}小節目のメニュー`}>
+                ⋯
+              </button>
+            )}
           </>
         )}
       </div>

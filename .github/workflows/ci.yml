@@ -20,6 +20,8 @@ jobs:
       - run: npm ci
       - name: 型チェック
         run: npx tsc --noEmit
+      - name: 型チェック（Worker・共有API）
+        run: npm run typecheck:worker
       - name: 単体テスト
         run: npm test
       - name: ビルド

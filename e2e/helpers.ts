@@ -302,3 +302,46 @@ export async function openSongFromList(page: Page, title: string): Promise<void>
   await page.locator('.song-card', { hasText: title }).locator('.song-card-main').click();
   await expect(page.locator('.seg[data-mi="0"]').first()).toBeVisible();
 }
+
+// ---------------------------------------------------------------- 共有 API（/api/shares）の偽物
+
+export interface StoredShare {
+  song: unknown;
+  token: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** /api/shares の偽物（メモリ上に保存する） */
+export async function fakeShareApi(page: Page, store: Map<string, StoredShare>) {
+  let seq = 0;
+  await page.route('**/api/shares**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const id = /\/api\/shares\/([^/]+)$/.exec(url.pathname)?.[1];
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const authorized = (s: StoredShare) => req.headers()['authorization'] === `Bearer ${s.token}`;
+
+    if (req.method() === 'POST' && !id) {
+      const newId = `share${(seq++).toString().padStart(4, '0')}`;
+      const now = Date.now();
+      store.set(newId, { song: req.postDataJSON().song, token: `tok-${newId}`, createdAt: now, updatedAt: now });
+      return json(201, { id: newId, token: `tok-${newId}`, url: `${url.origin}/s/${newId}` });
+    }
+    const s = id ? store.get(id) : undefined;
+    if (!id || !s) return json(404, { error: '共有された曲が見つかりません。' });
+    if (req.method() === 'GET') return json(200, { id, song: s.song, createdAt: s.createdAt, updatedAt: s.updatedAt });
+    if (!authorized(s)) return json(403, { error: '権限がありません' });
+    if (req.method() === 'PUT') {
+      s.song = req.postDataJSON().song;
+      s.updatedAt = Date.now();
+      return json(200, { updatedAt: s.updatedAt });
+    }
+    if (req.method() === 'DELETE') {
+      store.delete(id);
+      return route.fulfill({ status: 204 });
+    }
+    return json(405, { error: 'method' });
+  });
+}

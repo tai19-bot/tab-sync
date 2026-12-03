@@ -10,7 +10,8 @@ import { MeasureSegment } from './MeasureSegment';
 import { tabMetrics } from './metrics';
 
 interface Props {
-  onMeasureMenu: (mi: number) => void;
+  /** 小節の ⋯ メニュー。無ければ見るだけ（共有リンク）: マスをタップしても入力しない */
+  onMeasureMenu?: (mi: number) => void;
   /** true = 全小節を1行に並べて横に流す。false = 画面幅で折り返して縦にスクロール */
   horizontal: boolean;
   /** 横に流すときに行の右端に置くもの（小節の追加ボタンなど） */
@@ -20,6 +21,7 @@ interface Props {
 }
 
 const STRING_NAMES = ['1', '2', '3', '4', '5', '6'];
+const noop = () => {};
 
 /**
  * 小節番号のタップ（memo を壊さないよう固定の関数にする）。
@@ -98,8 +100,8 @@ export function TabView({ onMeasureMenu, horizontal, trailing, dense = false }: 
               chordFine={chordFine}
               playBeat={playMi === seg.mi ? playBeat : null}
               dense={dense}
-              onCellTap={tapCell}
-              onChordTap={tapChordSlot}
+              onCellTap={onMeasureMenu ? tapCell : noop}
+              onChordTap={onMeasureMenu ? tapChordSlot : noop}
               onMenu={onMeasureMenu}
               onBarTap={onBarTap}
             />

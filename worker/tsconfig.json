@@ -1,0 +1,22 @@
+{
+  // Worker（共有API）用の型チェック設定。npm run typecheck:worker で使う。
+  // Workers の実行環境は Web 標準の API（Request / Response / crypto など）なので lib は WebWorker を使い、
+  // KV などのバインディングは worker/index.ts に使う機能だけの型を書いている。
+  // worker/ から import している src/model のファイルも、同じ設定でチェックされる。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": []
+  },
+  "include": ["./**/*.ts"]
+}
