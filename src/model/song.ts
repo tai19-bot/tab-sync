@@ -1,8 +1,9 @@
 import { newId } from './ids';
+import { CURRENT_SCHEMA } from './migrate';
 import { defaultDivision, isValidDivision } from './time';
 import type { Measure, Song, StringCell, TimeSig, YouTubeRef } from './types';
 
-export const SCHEMA_VERSION = 1 as const;
+export const SCHEMA_VERSION = CURRENT_SCHEMA;
 export const DEFAULT_BPM = 120;
 export const INITIAL_MEASURES = 8;
 

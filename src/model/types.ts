@@ -72,7 +72,8 @@ export interface SongVoicing {
 
 export interface Song {
   id: string;
-  schemaVersion: 1;
+  /** 保存形式の版（src/model/migrate.ts の CURRENT_SCHEMA） */
+  schemaVersion: number;
   title: string;
   artist: string;
   timeSig: TimeSig;

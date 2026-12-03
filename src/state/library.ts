@@ -1,8 +1,8 @@
 /** 曲一覧（メモリ上に全曲を保持。JSON 書き出しをタップ直後に同期的に行うため） */
 import { create } from 'zustand';
 import type { Song } from '../model/types';
-import { migrateLegacyTempo } from '../model/validate';
-import { deleteSong, getAllSongs, putSong, putSongs } from '../storage/db';
+import { CURRENT_SCHEMA, migrateSong, needsMigration } from '../model/migrate';
+import { deleteSong, getAllSongs, getKV, putSong, putSongs, setKV } from '../storage/db';
 
 interface LibraryState {
   loaded: boolean;
@@ -14,8 +14,17 @@ export const useLibrary = create<LibraryState>(() => ({ loaded: false, loadError
 
 export async function loadLibrary(): Promise<void> {
   try {
-    // 古い形式で保存された曲も、読み込み時に今の形式へ直す（保存は次に編集したとき）
-    const all = (await getAllSongs()).map(migrateLegacyTempo);
+    const stored = await getAllSongs();
+    // 古い形式で保存された曲は、今の形式へ直して保存し直す（1回だけ）。
+    // 万一に備えて、直す前の曲をそのまま端末内に控えておく（形式の版ごとに1回）
+    const outdated = stored.filter(needsMigration);
+    let all = stored;
+    if (outdated.length) {
+      const key = `backup:before-schema-v${CURRENT_SCHEMA}`;
+      if (!(await getKV(key))) await setKV(key, { savedAt: Date.now(), songs: outdated });
+      all = stored.map(migrateSong);
+      await putSongs(all.filter((s, i) => s !== stored[i]));
+    }
     useLibrary.setState({ loaded: true, loadError: null, songs: Object.fromEntries(all.map((s) => [s.id, s])) });
   } catch (e) {
     useLibrary.setState({

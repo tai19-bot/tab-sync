@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { newId } from './ids';
 import { emptyStrings } from './song';
-import { cleanTempoMarks } from './tempo';
+import { CURRENT_SCHEMA, FutureSchemaError, migrateSong } from './migrate';
 import { defaultDivision, isOnGrid, isValidDivision, measureTicks, ticksPerBar } from './time';
 import type { PaletteShape, Song } from './types';
 
@@ -29,7 +29,7 @@ const measure = z.object({
 
 export const songSchema = z.object({
   id: z.string().min(1),
-  schemaVersion: z.literal(1),
+  schemaVersion: z.number().int().min(1),
   title: z.string(),
   artist: z.string(),
   timeSig: z.enum(['4/4', '3/4', '6/8']),
@@ -61,39 +61,11 @@ export const backupSchema = z.object({
   palette: z.array(paletteShapeSchema).optional(),
 });
 
-type LegacySyncPoint = Song['syncPoints'][number] & { bpm?: number };
-
-/**
- * 古い形式（同期ポイントごとのテンポ。そのポイントから次のポイントまで有効）を、
- * 小節のテンポ変更に置き換える。意味が変わらないよう、テンポ指定の無いポイントには曲の BPM を印として付ける。
- * 古い形式でなければ同じオブジェクトを返す。
- */
-export function migrateLegacyTempo(song: Song): Song {
-  const points = song.syncPoints as LegacySyncPoint[];
-  if (!points.some((p) => p.bpm !== undefined)) return song;
-  const order = new Map(song.measures.map((m, i) => [m.id, i]));
-  const sorted = points
-    .map((p) => ({ p, mi: order.get(p.measureId) }))
-    .filter((x): x is { p: LegacySyncPoint; mi: number } => x.mi !== undefined)
-    .sort((a, b) => a.mi - b.mi);
-  let bpm = song.bpm;
-  const measures = song.measures.slice();
-  sorted.forEach(({ p, mi }, k) => {
-    const tempo = p.bpm ?? song.bpm;
-    if (k === 0) {
-      // 最初のポイントのテンポは、それより前の小節にも使われていた → 曲の最初の BPM にする
-      bpm = tempo;
-      return;
-    }
-    if (measures[mi].bpm === undefined) measures[mi] = { ...measures[mi], bpm: tempo };
-  });
-  const syncPoints = points.map((p) => ({ measureId: p.measureId, timeSec: p.timeSec }));
-  return cleanTempoMarks({ ...song, bpm, measures, syncPoints });
-}
+export { migrateLegacyTempo } from './migrate';
 
 /** 拍子と矛盾する値を直す（グリッド外の音・範囲外の tick・存在しない小節を指す同期ポイント） */
 export function normalizeSong(input: Song): Song {
-  const song = migrateLegacyTempo(input);
+  const song = migrateSong(input);
   const ts = song.timeSig;
   const measures = song.measures.map((input) => {
     // 拍子に合わない小節の長さは、通常の1小節に戻す
@@ -127,6 +99,18 @@ export interface ParsedBackup {
   palette: PaletteShape[];
 }
 
+/** 曲（またはバックアップ内の曲）に、このアプリより新しい形式の版があればその版 */
+function findFutureVersion(raw: unknown): number | null {
+  const versions: unknown[] = [];
+  if (raw && typeof raw === 'object') {
+    const r = raw as { songs?: unknown; schemaVersion?: unknown };
+    if (Array.isArray(r.songs)) for (const s of r.songs) versions.push((s as { schemaVersion?: unknown })?.schemaVersion);
+    else versions.push(r.schemaVersion);
+  }
+  const future = versions.filter((x): x is number => typeof x === 'number' && x > CURRENT_SCHEMA);
+  return future.length ? Math.max(...future) : null;
+}
+
 /** バックアップJSON（または曲1つだけのJSON）を読み込む。失敗時は日本語メッセージの Error を投げる */
 export function parseBackupText(text: string): ParsedBackup {
   let raw: unknown;
@@ -135,6 +119,8 @@ export function parseBackupText(text: string): ParsedBackup {
   } catch {
     throw new Error('JSONとして読み込めませんでした。ファイルが壊れていないか確認してください。');
   }
+  const future = findFutureVersion(raw);
+  if (future !== null) throw new FutureSchemaError(future);
   const full = backupSchema.safeParse(raw);
   if (full.success) {
     return {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CURRENT_SCHEMA } from './migrate';
 import { createSong } from './song';
 import { tempoList } from './tempo';
 import type { Measure, PaletteShape, Song, TabEvent } from './types';
@@ -27,7 +28,7 @@ function makeSong(over: Partial<Song> = {}): Song {
   const measures = over.measures ?? [measure('m0'), measure('m1')];
   return {
     id: 'song-1',
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA,
     title: 'Title',
     artist: 'Artist',
     timeSig: '4/4',
@@ -123,7 +124,7 @@ describe('parseBackupText', () => {
   });
 
   it.each([
-    ['schemaVersion 2', { schemaVersion: 2 }],
+    ['schemaVersion 0', { schemaVersion: 0 }],
     ['unknown time signature', { timeSig: '5/4' }],
     ['bpm over 999', { bpm: 1000 }],
     ['no measures', { measures: [] }],
@@ -235,7 +236,8 @@ describe('tempo changes (Measure.bpm)', () => {
 describe('legacy per-sync-point bpm (old format)', () => {
   /** Old JSON: the tempo override lived on the sync point. */
   function legacy(syncPoints: { measureId: string; timeSec: number; bpm?: number }[], measures: Measure[]) {
-    return { ...makeSong({ measures }), syncPoints };
+    // 古い形式（同期ポイントごとのテンポ）は形式 v1 のデータ
+    return { ...makeSong({ measures }), schemaVersion: 1, syncPoints };
   }
 
   it('moves a sync point bpm to the bpm of its measure and strips it from the sync point', () => {
@@ -378,5 +380,13 @@ describe('reassignSongId', () => {
     const out = reassignSongId(s);
     expect(out.id).not.toBe(s.id);
     expect({ ...out, id: s.id }).toEqual(s);
+  });
+});
+
+describe('形式の版', () => {
+  it('このアプリより新しい版の曲は、アプリの更新を促すメッセージで断る', () => {
+    const s = { ...makeSong(), schemaVersion: CURRENT_SCHEMA + 1 };
+    expect(() => parseBackupText(JSON.stringify(s))).toThrow(/新しいバージョンのアプリ/);
+    expect(() => parseBackupText(backup([s]))).toThrow(/新しいバージョンのアプリ/);
   });
 });
