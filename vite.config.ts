@@ -14,6 +14,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
+        // 共有 API（/api/...）は Service Worker を通さない
+        navigateFallbackDenylist: [/^/api//],
         cleanupOutdatedCaches: true,
         // YouTube などアプリ外の通信には関わらない（キャッシュしない）
       },
@@ -31,6 +33,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'worker/**/*.test.ts'],
   },
 });
