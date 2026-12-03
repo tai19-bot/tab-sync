@@ -5,6 +5,7 @@
 import { usePlayingNow } from '../playback/usePlayingNow';
 import type { PadMode, Selection } from '../state/editor';
 import { useSettings } from '../state/settings';
+import { useVideo } from '../youtube/video';
 import { useMediaQuery } from './useMediaQuery';
 
 export interface SongLayout {
@@ -29,9 +30,11 @@ export function useSongLayout(hasVideo: boolean, padMode: PadMode, selection: Se
   const playingNow = usePlayingNow();
   const narrow = useMediaQuery('(max-width: 599px)');
   const landscape = useMediaQuery('(orientation: landscape) and (max-height: 520px)');
+  const videoShown = useVideo((s) => s.size !== 'hidden');
 
   const padVisible = padMode !== 'hidden' || selection !== null;
-  const mini = !landscape && narrow && hasVideo && padVisible;
+  // 動画を隠しているときは、動画の右に操作を並べる配置にしない（いつもの1行の再生バーで足りる）
+  const mini = !landscape && narrow && hasVideo && videoShown && padVisible;
   return {
     landscape,
     horizontal: tabFlow === 'horizontal' || (tabFlow === 'auto' && landscape),

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { destroyPlayer, mountPlayer, useVideo } from '../youtube/video';
+import { destroyPlayer, hideVideo, mountPlayer, showVideo, useVideo } from '../youtube/video';
 import { cls } from './common';
 
 /**
@@ -16,9 +16,18 @@ export function VideoPanel({ videoId, url }: { videoId: string; url: string }) {
     return () => destroyPlayer();
   }, [videoId]);
 
+  const hidden = size === 'hidden';
   return (
     <div className={cls('video-panel', `size-${size}`)}>
       <div className="video-frame" ref={ref} />
+      {/* 動画の下（プレーヤーには重ねない）に、隠す・表示するボタン */}
+      <button
+        className="video-toggle"
+        onClick={hidden ? showVideo : hideVideo}
+        aria-label={hidden ? '動画を表示する' : '動画を隠す'}
+      >
+        {hidden ? '▼ 動画を表示' : '▲ 動画を隠す'}
+      </button>
       {error && (
         <div className="video-error" role="alert">
           <p>{error}</p>

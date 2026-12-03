@@ -68,6 +68,23 @@ export function setVideoSize(size: VideoSize): void {
   useVideo.setState({ size });
 }
 
+/**
+ * 動画をワンタップで隠す。YouTube の規約で再生中は隠せないので、再生中なら一時停止してから隠す。
+ * もう一度再生すると「小」の大きさで表示に戻る（onStateChange で）
+ */
+export function hideVideo(): void {
+  const s = useVideo.getState().state;
+  if (s === YT_STATE.PLAYING || s === YT_STATE.BUFFERING) {
+    pauseVideo();
+    showToast('動画を一時停止して隠しました');
+  }
+  useVideo.setState({ size: 'hidden' });
+}
+
+export function showVideo(): void {
+  useVideo.setState({ size: 'normal' });
+}
+
 // ---------- プレーヤーの作成・破棄 ----------
 
 export async function mountPlayer(el: HTMLElement, videoId: string): Promise<void> {
