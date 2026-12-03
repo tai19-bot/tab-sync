@@ -53,6 +53,10 @@ export async function setKV<T>(key: string, value: T): Promise<void> {
   await (await db()).put('kv', value, key);
 }
 
+export async function deleteKV(key: string): Promise<void> {
+  await (await db()).delete('kv', key);
+}
+
 /** ブラウザに「この保存データを勝手に消さないで」と依頼する（HTTPS でのみ有効） */
 export async function requestPersistentStorage(): Promise<boolean | undefined> {
   try {

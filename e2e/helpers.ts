@@ -461,3 +461,146 @@ export async function fakeLiveApi(target: Page | BrowserContext, store: Map<stri
 export async function syncNow(page: Page): Promise<void> {
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
 }
+
+// ---------------------------------------------------------------- 自分の端末どうしの同期 API（/api/sync）の偽物
+
+export interface StoredSyncSong {
+  songId: string;
+  version: number;
+  updatedAt: number;
+  title: string;
+  deletedAt?: number;
+  song: unknown;
+}
+
+export interface StoredSyncSpace {
+  token: string;
+  spaceVersion: number;
+  songs: Map<string, StoredSyncSong>;
+}
+
+/** 偽のサーバーの中身（同期グループの id → グループ）。2台の端末に同じ Map を渡すと、サーバーを共有している状態になる */
+export type SyncStore = Map<string, StoredSyncSpace>;
+
+let syncSeq = 0;
+const syncSockets = new WeakMap<SyncStore, Map<string, Set<WebSocketRoute>>>();
+function syncSocketsOf(store: SyncStore, id: string): Set<WebSocketRoute> {
+  let byId = syncSockets.get(store);
+  if (!byId) syncSockets.set(store, (byId = new Map()));
+  let set = byId.get(id);
+  if (!set) byId.set(id, (set = new Set()));
+  return set;
+}
+
+/**
+ * /api/sync の偽物（src/share/protocol.ts の「自分の端末どうしの同期」と同じ形で返す）。
+ * 合言葉が無ければ 401、グループが無い・合言葉が違えば 404、先に更新されたら 409（今の曲つき）。
+ * 曲の id は経路の songId にする。目録が変わるたびに、つないでいる WebSocket へ { type: 'changed' } を送る。
+ */
+export async function fakeSyncApi(target: Page | BrowserContext, store: SyncStore) {
+  const bump = (id: string, space: StoredSyncSpace) => {
+    space.spaceVersion += 1;
+    for (const ws of syncSocketsOf(store, id)) ws.send(JSON.stringify({ type: 'changed', spaceVersion: space.spaceVersion }));
+  };
+  const entryOf = (s: StoredSyncSong) => ({
+    songId: s.songId,
+    version: s.version,
+    updatedAt: s.updatedAt,
+    title: s.title,
+    ...(s.deletedAt !== undefined ? { deletedAt: s.deletedAt } : {}),
+  });
+
+  await target.routeWebSocket(/\/api\/sync\/[A-Za-z0-9]+\/ws$/, (ws) => {
+    const id = new URL(ws.url()).pathname.split('/')[3];
+    if (!store.has(id)) {
+      void ws.close({ code: 1008, reason: 'not found' });
+      return;
+    }
+    const set = syncSocketsOf(store, id);
+    set.add(ws);
+    ws.onMessage((m) => {
+      if (m === 'ping') ws.send('pong');
+    });
+    ws.onClose(() => set.delete(ws));
+  });
+
+  await target.route('**/api/sync**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const m = /^\/api\/sync(?:\/([A-Za-z0-9]+)(?:\/songs\/([A-Za-z0-9-]+)(\/restore)?)?)?$/.exec(url.pathname);
+    if (!m) return json(404, { error: 'そのAPIはありません。' });
+    const [, id, songId, restore] = m;
+    const method = req.method();
+
+    if (!id) {
+      if (method !== 'POST') return json(405, { error: 'method' });
+      const newId = `sync${Date.now().toString(36)}${(syncSeq++).toString(36)}`;
+      const token = [...Array(64)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+      store.set(newId, { token, spaceVersion: 1, songs: new Map() });
+      return json(201, { id: newId, token });
+    }
+    const auth = req.headers()['authorization'];
+    if (!auth) return json(401, { error: '同期のための合言葉（トークン）がありません。' });
+    const space = store.get(id);
+    if (!space || auth !== `Bearer ${space.token}`)
+      return json(404, { error: '同期グループが見つかりません（つなぐリンクが違うか、同期グループが無くなりました）。' });
+
+    if (!songId) {
+      if (method !== 'GET') return json(405, { error: 'method' });
+      const since = url.searchParams.get('since');
+      if (since !== null && Number(since) === space.spaceVersion) return json(200, { spaceVersion: space.spaceVersion });
+      return json(200, { spaceVersion: space.spaceVersion, entries: [...space.songs.values()].map(entryOf) });
+    }
+    const cur = space.songs.get(songId);
+    const notSynced = () => json(404, { error: 'その曲は同期されていません（同期をやめたか、ごみ箱から消えました）。' });
+    const status = (s: StoredSyncSong) => ({ spaceVersion: space.spaceVersion, songId, version: s.version, updatedAt: s.updatedAt });
+
+    if (restore) {
+      if (method !== 'POST') return json(405, { error: 'method' });
+      if (!cur) return notSynced();
+      if (cur.deletedAt !== undefined) {
+        delete cur.deletedAt;
+        bump(id, space);
+      }
+      return json(200, status(cur));
+    }
+    if (method === 'GET') return cur ? json(200, { ...entryOf(cur), song: cur.song }) : notSynced();
+    if (method === 'PUT') {
+      const body = req.postDataJSON() as { song: { title: string }; baseVersion: number };
+      const conflict = (s: StoredSyncSong, error: string) => json(409, { error, ...entryOf(s), song: s.song });
+      if (body.baseVersion === 0) {
+        if (cur) return conflict(cur, 'この曲はすでに同期されています。');
+        const s: StoredSyncSong = { songId, version: 1, updatedAt: Date.now(), title: body.song.title, song: { ...body.song, id: songId } };
+        space.songs.set(songId, s);
+        bump(id, space);
+        return json(200, status(s));
+      }
+      if (!cur) return notSynced();
+      if (body.baseVersion !== cur.version) return conflict(cur, 'ほかの端末が先に更新しました。');
+      cur.version += 1;
+      cur.updatedAt = Date.now();
+      cur.title = body.song.title;
+      cur.song = { ...body.song, id: songId };
+      delete cur.deletedAt; // ごみ箱の曲を直すと戻る
+      bump(id, space);
+      return json(200, status(cur));
+    }
+    if (method === 'DELETE') {
+      if (!cur) return notSynced();
+      const mode = url.searchParams.get('mode');
+      if (mode === 'trash') {
+        if (cur.deletedAt === undefined) {
+          cur.deletedAt = Date.now();
+          bump(id, space);
+        }
+      } else if (mode === 'unlink') {
+        space.songs.delete(songId);
+        bump(id, space);
+      } else return json(400, { error: 'mode が違います' });
+      return json(200, { spaceVersion: space.spaceVersion });
+    }
+    return json(405, { error: 'method' });
+  });
+}

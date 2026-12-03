@@ -17,12 +17,19 @@
   "kv_namespaces": [{ "binding": "SHARES", "id": "0e46016d6cad48c78733131873ff56c2" }],
   // 連動共有（/api/live/*）: 共有1件ごとに Durable Object（worker/liveShare.ts の LiveShare）を1つ使い、
   // 今の曲・版・権限・以前の版をそこに保存する（同じ共有への読み書きが必ず1か所を通るので、更新が混ざらない）
+  // 自分の端末どうしの同期（/api/sync/*）: 同期グループ1つごとに Durable Object（worker/syncSpace.ts の SyncSpace）を1つ使う
   "durable_objects": {
-    "bindings": [{ "name": "LIVE", "class_name": "LiveShare" }]
+    "bindings": [
+      { "name": "LIVE", "class_name": "LiveShare" },
+      { "name": "SYNC", "class_name": "SyncSpace" }
+    ]
   },
   // Durable Object のクラスの登録。無料プランでは SQLite 版しか使えないので new_sqlite_classes にする。
   // 一度デプロイした tag は書き換えないこと（クラスを足す・消すときは v2, v3… を後ろに追加する）
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveShare"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LiveShare"] },
+    { "tag": "v2", "new_sqlite_classes": ["SyncSpace"] }
+  ],
   "ratelimits": [
     // 共有APIの書き込み（作成・更新・削除）の回数制限: IPごとに 60秒で30回まで
     {
@@ -35,6 +42,12 @@
       "name": "LIVE_LIMITER",
       "namespace_id": "1002",
       "simple": { "limit": 60, "period": 60 }
+    },
+    // 同期の書き込み（作成・曲の更新・ごみ箱・戻す）の回数制限: IPごとに 60秒で120回まで（読み取りは制限しない）
+    {
+      "name": "SYNC_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 120, "period": 60 }
     }
   ]
 }

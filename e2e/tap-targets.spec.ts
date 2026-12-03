@@ -14,6 +14,7 @@ import {
   expect,
   fakeLiveApi,
   fakeShareApi,
+  fakeSyncApi,
   importBackup,
   makeBackup,
   openApp,
@@ -47,6 +48,7 @@ const VIDEO_REF = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId:
 async function loadFixture(page: Page): Promise<void> {
   await fakeShareApi(page, new Map());
   await fakeLiveApi(page, new Map());
+  await fakeSyncApi(page, new Map());
   await openApp(page);
   await importBackup(page, makeBackup([richSong(SYNTH), richSong(VIDEO, VIDEO_REF)]), [SYNTH, VIDEO]);
 }
@@ -201,6 +203,65 @@ const STATES: State[] = [
       await expect(page.getByRole('dialog', { name: 'リンクから追加' })).toBeVisible();
     },
     leave: closeSheet,
+    scroll: null,
+  },
+  {
+    key: 'sync-sheet-start',
+    name: '端末どうしの同期（始める前）',
+    enter: async (page) => {
+      await page.getByRole('button', { name: '設定', exact: true }).click();
+      await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: '端末どうしの同期を開く' }).click();
+      await expect(page.getByRole('dialog', { name: '端末どうしの同期' })).toBeVisible();
+    },
+    scroll: '.sheet',
+  },
+  {
+    key: 'sync-sheet-joined',
+    name: '端末どうしの同期（始めた後・同期リンク）',
+    enter: async (page) => {
+      const sheet = page.getByRole('dialog', { name: '端末どうしの同期' });
+      await sheet.getByRole('button', { name: '同期を始める' }).click();
+      await expect(sheet.getByRole('textbox', { name: '同期リンク', exact: true })).toBeVisible();
+    },
+    leave: closeSheet,
+    scroll: '.sheet',
+  },
+  {
+    key: 'song-menu-sync',
+    name: '曲一覧の曲のメニュー（「ほかの端末と同期」オン）',
+    enter: async (page) => {
+      await page.getByRole('button', { name: `${SYNTH}のメニュー` }).click();
+      const sw = page.getByRole('switch', { name: 'ほかの端末と同期' });
+      await sw.click();
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+    },
+    leave: closeSheet,
+    scroll: '.sheet',
+  },
+  {
+    key: 'sync-sheet-trash',
+    name: '端末どうしの同期（ごみ箱に曲がある）',
+    enter: async (page) => {
+      // 同期している曲を削除して、ごみ箱に入れる
+      page.once('dialog', (d) => void d.accept());
+      await page.getByRole('button', { name: `${SYNTH}のメニュー` }).click();
+      await page.getByRole('button', { name: '削除', exact: true }).click();
+      await expect(page.locator('.song-card', { hasText: SYNTH })).toHaveCount(0);
+      await page.getByRole('button', { name: '設定', exact: true }).click();
+      await page.getByRole('dialog', { name: '設定' }).getByRole('button', { name: '端末どうしの同期を開く' }).click();
+      await expect(page.getByRole('dialog', { name: '端末どうしの同期' }).locator('.trash-row')).toHaveCount(1);
+    },
+    leave: closeSheet,
+    scroll: '.sheet',
+  },
+  {
+    key: 'sync-join',
+    name: 'つなぐリンクを開いた画面（別の同期グループから切り替え）',
+    enter: async (page) => {
+      await page.goto(`/sync#otherGroup12.${'0'.repeat(64)}`);
+      await expect(page.getByRole('button', { name: 'この端末をつなぐ' })).toBeVisible();
+      await expect(page.locator('.sync-join')).toContainText('別の同期グループ');
+    },
     scroll: null,
   },
 ];

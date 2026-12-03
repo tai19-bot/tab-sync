@@ -8,11 +8,14 @@ import { parseShareLink } from '../share/api';
 import { leaveLive, stopLive, syncAll, useLive } from '../share/live';
 import { stopAllSnapshots, useShares } from '../share/shares';
 import { showToast } from '../state/toast';
+import { trashSong, useDeviceSync } from '../sync/deviceSync';
+import { DeviceSyncSheet, SongSyncToggle } from './DeviceSyncSheet';
 import { Sheet, formatDate } from './common';
 import { exportSongs } from './exportSongs';
 import { InstallHint } from './InstallGuide';
 import { SettingsSheet } from './SettingsSheet';
-import { navigate } from './router';
+import { navigate, openSyncLink } from './router';
+import { parseSyncLink } from '../sync/devicePlan';
 import { SongInfoSheet } from './SongInfoSheet';
 
 const BACKUP_REMIND_DAYS = 7;
@@ -29,6 +32,10 @@ export function SongListPage() {
   const [linkText, setLinkText] = useState('');
   const shared = useShares((st) => st.bySong);
   const links = useLive((st) => st.links);
+  const syncedIds = useDeviceSync((st) => (st.group ? st.songs : null));
+  const syncGone = useDeviceSync((st) => st.conn === 'gone');
+  /** 端末どうしの同期のシート（song = 曲のメニューから開いたときの曲） */
+  const [syncSheet, setSyncSheet] = useState<{ song?: Song } | null>(null);
 
   // 連動している曲は、一覧を開いたときに最新にする
   useEffect(() => {
@@ -67,7 +74,15 @@ export function SongListPage() {
   };
 
   const linkId = parseShareLink(linkText);
+  // 端末どうしの同期のリンク（/sync#…）も受け付ける
+  const syncLink = parseSyncLink(linkText);
   const openLink = () => {
+    if (syncLink) {
+      setLinkOpen(false);
+      setLinkText('');
+      openSyncLink(syncLink.id, syncLink.token);
+      return;
+    }
     if (!linkId) return;
     setLinkOpen(false);
     setLinkText('');
@@ -116,6 +131,7 @@ export function SongListPage() {
               <button className="song-card-main" onClick={() => navigate({ name: 'song', id: s.id })}>
                 <div className="song-title">
                   {songDisplayTitle(s)}
+                  {syncedIds?.[s.id] && <span className="share-pill">同期</span>}
                   {links[s.id] ? (
                     <span className="share-pill">{links[s.id].role === 'owner' ? '連動共有中' : '共有された曲'}</span>
                   ) : (
@@ -169,17 +185,28 @@ export function SongListPage() {
               複製
             </button>
             <button onClick={() => void exportSongs([menuSong], false)}>この曲をJSONで書き出す</button>
+            <SongSyncToggle
+              song={menuSong}
+              onNeedSetup={() => {
+                setSyncSheet({ song: menuSong });
+                setMenuSong(null);
+              }}
+            />
             <button
               className="danger"
               onClick={async () => {
                 const link = useLive.getState().links[menuSong.id];
                 const hasSnapshots = !!useShares.getState().bySong[menuSong.id];
                 const ownsLive = link?.role === 'owner';
+                const synced = !!useDeviceSync.getState().group && !!useDeviceSync.getState().songs[menuSong.id] && !syncGone;
                 const note =
                   ownsLive || hasSnapshots
                     ? '\nこの曲の共有リンクも止まり、見られなくなります（相手の端末の曲は消えません）。'
                     : '';
-                if (!window.confirm(`「${songDisplayTitle(menuSong)}」を削除しますか？\nこの操作は元に戻せません。${note}`)) return;
+                const message = synced
+                  ? `「${songDisplayTitle(menuSong)}」を削除しますか？\nほかの端末と同期している曲なので、ほかの端末からも消えます。\n消えた曲は同期のごみ箱に30日間残り、それまでなら戻せます（設定 → 端末どうしの同期）。${note}`
+                  : `「${songDisplayTitle(menuSong)}」を削除しますか？\nこの操作は元に戻せません。${note}`;
+                if (!window.confirm(message)) return;
                 try {
                   if (ownsLive) await stopLive(menuSong.id);
                   else if (link) leaveLive(menuSong.id);
@@ -188,9 +215,15 @@ export function SongListPage() {
                   showToast(`共有を止められなかったため、削除をやめました: ${e instanceof Error ? e.message : String(e)}`, 6000);
                   return;
                 }
-                await removeSong(menuSong.id);
+                try {
+                  if (synced) await trashSong(menuSong.id);
+                  else await removeSong(menuSong.id);
+                } catch (e) {
+                  showToast(`削除できませんでした: ${e instanceof Error ? e.message : String(e)}`, 6000);
+                  return;
+                }
                 setMenuSong(null);
-                showToast('削除しました');
+                showToast(synced ? '削除しました（同期のごみ箱から30日以内なら戻せます）' : '削除しました', synced ? 4000 : undefined);
               }}
             >
               削除
@@ -220,8 +253,8 @@ export function SongListPage() {
             aria-label="共有リンク"
             autoComplete="off"
           />
-          {linkText.trim() !== '' && !linkId && <p className="field-error">共有リンクの形ではありません</p>}
-          <button className="btn primary block" type="submit" disabled={!linkId}>
+          {linkText.trim() !== '' && !linkId && !syncLink && <p className="field-error">共有リンクの形ではありません</p>}
+          <button className="btn primary block" type="submit" disabled={!linkId && !syncLink}>
             開く
           </button>
         </form>
@@ -232,7 +265,12 @@ export function SongListPage() {
         onClose={() => setSettingsOpen(false)}
         onExportAll={() => void exportSongs(songs, true)}
         onImport={() => fileRef.current?.click()}
+        onOpenSync={() => {
+          setSettingsOpen(false);
+          setSyncSheet({});
+        }}
       />
+      <DeviceSyncSheet open={syncSheet !== null} song={syncSheet?.song} onClose={() => setSyncSheet(null)} />
     </div>
   );
 }

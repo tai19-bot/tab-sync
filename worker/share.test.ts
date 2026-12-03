@@ -431,6 +431,15 @@ describe('Worker の入口', () => {
           throw new Error('unused');
         },
       },
+      // 同期（/api/sync、Durable Object）もここでは使わない（worker/sync.test.ts で確かめる）
+      SYNC: {
+        idFromName: () => {
+          throw new Error('unused');
+        },
+        get: () => {
+          throw new Error('unused');
+        },
+      },
       ASSETS: {
         fetch: async (r: Request) => {
           seen.push(new URL(r.url).pathname);

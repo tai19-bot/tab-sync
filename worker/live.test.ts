@@ -900,6 +900,15 @@ describe('Worker の入口', () => {
       SHARES: shares,
       // スナップショット共有の回数制限は、連動共有には使わない
       SHARE_LIMITER: shareLimiter,
+      // 同期（/api/sync）はここでは使わない（worker/sync.test.ts で確かめる）
+      SYNC: {
+        idFromName: () => {
+          throw new Error('unused');
+        },
+        get: () => {
+          throw new Error('unused');
+        },
+      },
       ASSETS: {
         fetch: async (r: Request) => {
           seen.push(new URL(r.url).pathname);

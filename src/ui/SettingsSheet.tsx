@@ -1,6 +1,7 @@
 import { MAX_FRET_OPTIONS, updateSettings, useSettings } from '../state/settings';
 import { Segmented, Sheet, formatDate } from './common';
 import { StorageStatusField } from './InstallGuide';
+import { useDeviceSync } from '../sync/deviceSync';
 
 interface Props {
   open: boolean;
@@ -8,10 +9,15 @@ interface Props {
   /** 曲一覧から開いたときだけ渡す（バックアップ操作） */
   onExportAll?: () => void;
   onImport?: () => void;
+  /** 「端末どうしの同期」を開く */
+  onOpenSync?: () => void;
 }
 
-export function SettingsSheet({ open, onClose, onExportAll, onImport }: Props) {
+export function SettingsSheet({ open, onClose, onExportAll, onImport, onOpenSync }: Props) {
   const settings = useSettings((s) => s.settings);
+  const syncGroup = useDeviceSync((s) => !!s.group);
+  const syncGone = useDeviceSync((s) => s.conn === 'gone');
+  const syncCount = useDeviceSync((s) => Object.keys(s.songs).length);
   return (
     <Sheet open={open} title="設定" onClose={onClose}>
       <div className="field">
@@ -99,8 +105,22 @@ export function SettingsSheet({ open, onClose, onExportAll, onImport }: Props) {
           onChange={(v) => updateSettings({ advanceMode: v })}
         />
       </div>
-      <StorageStatusField />
-      {onExportAll && onImport && (
+      {onOpenSync && (
+        <div className="field">
+          <label>自分の端末どうしの同期</label>
+          <p className="field-hint">
+            {!syncGroup
+              ? '選んだ曲を、自分のほかの端末と同じ内容に保てます（ログイン不要）。'
+              : syncGone
+                ? '同期グループが見つからないため、同期を止めています。'
+                : `この端末は同期しています（${syncCount}曲）。`}
+          </p>
+          <button className="btn block" onClick={onOpenSync}>
+            端末どうしの同期を開く
+          </button>
+        </div>
+      )}
+      <StorageStatusField />      {onExportAll && onImport && (
         <div className="field">
           <label>バックアップ</label>
           <p className="field-hint">

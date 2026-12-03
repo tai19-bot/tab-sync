@@ -117,3 +117,85 @@ export interface HistoryListResponse {
 export interface HistorySongResponse extends HistoryItem {
   song: Song;
 }
+
+// ---------------------------------------------------------------------------
+// 自分の端末どうしの同期（同期グループ、/api/sync）
+//
+// 同期グループ1つ = 合言葉（token）を知っている端末どうしで、選んだ曲を同じに保つ場所。
+// 曲の id はどの端末でも同じ（最初に同期した端末の曲の id）。
+// 合言葉は作成時に一度だけ返し、サーバーには SHA-256 だけを保存する。作成以外はすべて
+// Authorization: Bearer <token> が要る（WebSocket は Sec-WebSocket-Protocol: tabsync, <token>）。
+//
+//   POST   /api/sync                                   → 201 CreatedSyncSpaceResponse
+//   GET    /api/sync/:id?since=<版>                    → 200 SyncIndexResponse（since が今の版なら entries を省く）
+//   GET    /api/sync/:id/songs/:songId                 → 200 SyncSongResponse（ごみ箱の曲も読める）
+//   PUT    /api/sync/:id/songs/:songId  PushSyncSongRequest → 200 SyncSongStatus
+//                                                        409 SyncSongConflictResponse（先に更新された）
+//   DELETE /api/sync/:id/songs/:songId?mode=trash      → 200 SyncSpaceStatus（ごみ箱へ。30日後に消える）
+//   DELETE /api/sync/:id/songs/:songId?mode=unlink     → 200 SyncSpaceStatus（同期をやめる。どの端末の曲も残る）
+//   POST   /api/sync/:id/songs/:songId/restore         → 200 SyncSongStatus（ごみ箱から戻す）
+//   GET    /api/sync/:id/ws（WebSocket）               → 101。目録が変わるたびに SyncEvent を送る
+//
+// 失敗のとき（本文はどれも ErrorResponse）:
+//   401 合言葉が無い / 404 合言葉が違う・同期グループが無い（どちらか見分けられないよう同じ応答）
+//   404 baseVersion > 0 で、その曲が同期されていない（ほかの端末で同期をやめた・ごみ箱から30日たった）
+//   413 曲が大きすぎる・同期できる曲（ごみ箱を含めて1000曲）を超える / 400 mode が無い・違う
+// spaceVersion は 1 から。since を省くか 0 にすると、目録をすべて返す
+
+/** POST /api/sync → 201 */
+export interface CreatedSyncSpaceResponse {
+  id: string;
+  /** 同期グループの合言葉。作成時に一度だけ返す（つなぐリンク /sync#<id>.<token> に入れる） */
+  token: string;
+}
+
+/** 同期している曲1つ分の目録 */
+export interface SyncEntry {
+  songId: string;
+  /** その曲の版（1から。更新のたびに1つ増える） */
+  version: number;
+  updatedAt: number;
+  /** ごみ箱の一覧に出す名前 */
+  title: string;
+  /** ごみ箱に入れた日時（無ければ同期中）。30日たつとサーバーから消える */
+  deletedAt?: number;
+}
+
+/** 同期グループの版（目録が変わるたびに1つ増える） */
+export interface SyncSpaceStatus {
+  spaceVersion: number;
+}
+
+/** GET /api/sync/:id?since=<版> → 200 */
+export interface SyncIndexResponse extends SyncSpaceStatus {
+  /** since が今の版と同じなら省く */
+  entries?: SyncEntry[];
+}
+
+/** GET /api/sync/:id/songs/:songId → 200 */
+export interface SyncSongResponse extends SyncEntry {
+  song: Song;
+}
+
+/**
+ * PUT /api/sync/:id/songs/:songId の本文。
+ * baseVersion = どの版をもとに変更したか（0 = まだサーバーに無い曲を新しく足す）。
+ * ごみ箱の曲を、今の版をもとに更新すると、ごみ箱から戻る（消すより直すほうを優先する）
+ */
+export interface PushSyncSongRequest {
+  song: Song;
+  baseVersion: number;
+}
+
+/** PUT・restore → 200 */
+export interface SyncSongStatus extends SyncSpaceStatus {
+  songId: string;
+  version: number;
+  updatedAt: number;
+}
+
+/** PUT → 409（ほかの端末が先に更新した・新しく足そうとした曲が既にある）。今の内容を返す */
+export interface SyncSongConflictResponse extends SyncSongResponse, ErrorResponse {}
+
+/** GET /api/sync/:id/ws で届く知らせ（受け取ったら GET ?since= で目録を取り込む） */
+export type SyncEvent = { type: 'changed'; spaceVersion: number };

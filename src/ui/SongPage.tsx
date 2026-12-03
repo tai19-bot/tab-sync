@@ -16,6 +16,8 @@ import {
 import { useLibrary } from '../state/library';
 import { canEdit, useLive, useLiveSync, type SyncStatus } from '../share/live';
 import { useShares } from '../share/shares';
+import { useDeviceSync } from '../sync/deviceSync';
+import { DeviceSyncSheet, SongSyncToggle } from './DeviceSyncSheet';
 import { ChordPad } from './ChordPad';
 import { cls, Sheet } from './common';
 import { FretPad } from './FretPad';
@@ -55,6 +57,11 @@ export function SongPage({ id }: { id: string }) {
   const link = useLive((st) => st.links[id]);
   const liveStatus = useLive((st) => st.status[id] ?? 'synced');
   const readOnly = useEditor((s) => s.readOnly);
+  // 自分の端末どうしの同期（同期グループが見つからない間は、ふつうの保存の状態を出す）
+  const synced = useDeviceSync((st) => !!st.group && st.conn !== 'gone' && !!st.songs[id]);
+  const deviceStatus = useDeviceSync((st) => st.status[id] ?? 'synced');
+  /** 端末どうしの同期のシート（song = この曲の「ほかの端末と同期」から開いた → 始めたらこの曲も同期する） */
+  const [syncSheet, setSyncSheet] = useState<'song' | 'plain' | null>(null);
   const layout = useSongLayout(!!song?.youtube, padMode, selection);
   const { landscape, horizontal, compactPad, focus } = layout;
 
@@ -116,6 +123,8 @@ export function SongPage({ id }: { id: string }) {
               {readOnly ? '閲覧のみ・' : ''}
               {LIVE_LABEL[liveStatus]}
             </span>
+          ) : synced && saveState !== 'error' ? (
+            <span className={`live-${deviceStatus}`}>{LIVE_LABEL[deviceStatus]}</span>
           ) : (
             <span className={`save-${saveState}`}>{SAVE_LABEL[saveState]}</span>
           )}
@@ -215,6 +224,15 @@ export function SongPage({ id }: { id: string }) {
                 ? '共有（固定リンクあり）'
                 : '共有する'}
           </button>
+          {!readOnly && (
+            <SongSyncToggle
+              song={song}
+              onNeedSetup={() => {
+                setSongMenu(false);
+                setSyncSheet('song');
+              }}
+            />
+          )}
           <button onClick={() => void exportSongs([song], false)}>この曲をJSONで書き出す</button>
           <button
             onClick={() => {
@@ -226,7 +244,15 @@ export function SongPage({ id }: { id: string }) {
           </button>
         </div>
       </Sheet>
-      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onOpenSync={() => {
+          setSettingsOpen(false);
+          setSyncSheet('plain');
+        }}
+      />
+      <DeviceSyncSheet open={syncSheet !== null} song={syncSheet === 'song' ? song : undefined} onClose={() => setSyncSheet(null)} />
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} song={song} />
     </SongScaffold>
   );

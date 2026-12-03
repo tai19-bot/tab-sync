@@ -103,8 +103,11 @@ async function ownerTokenHash(request: Request, purpose: string): Promise<string
   return hash;
 }
 
-/** 本文を読む。大きすぎるときは、共有の有無・合言葉を確かめた後で 413 にするため、ここでは投げない */
-async function readLiveBody(request: Request): Promise<LiveBody> {
+/**
+ * 本文を読む。大きすぎるときは、共有の有無・合言葉を確かめた後で 413 にするため、ここでは投げない
+ * （同期の API（sync.ts）でも使う）
+ */
+export async function readLiveBody(request: Request): Promise<LiveBody> {
   try {
     return { text: await readBodyText(request) };
   } catch (e) {

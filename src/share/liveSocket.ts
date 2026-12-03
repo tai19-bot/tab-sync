@@ -1,6 +1,6 @@
 /**
- * 連動共有の即時反映: サーバー（/api/live/:id/ws）と WebSocket をつなぎ、
- * 曲・権限が変わったら知らせてもらう（知らせを受けたら、いつもの同期で取り込む）。
+ * 即時反映の WebSocket: サーバーとつなぎ、変化があったら知らせてもらう（知らせを受けたら、いつもの同期で取り込む）。
+ * 連動共有（/api/live/:id/ws）と、自分の端末どうしの同期（/api/sync/:id/ws）で共通に使う。
  *
  * - 画面が見えている間だけつなぐ（隠れたら切る。電池と通信量のため）
  * - 切れたら少しずつ間をあけてつなぎ直す（1秒 → 2秒 → … 最大30秒）
@@ -13,25 +13,39 @@ import type { LiveEvent } from './protocol';
 const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 30_000;
 
-export function liveSocketUrl(shareId: string): string {
+/** ws:// か wss://（今のページに合わせる）で、同じホストの path を指す URL */
+export function socketUrl(path: string): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${location.host}/api/live/${encodeURIComponent(shareId)}/ws`;
+  return `${scheme}://${location.host}${path}`;
+}
+
+export function liveSocketUrl(shareId: string): string {
+  return socketUrl(`/api/live/${encodeURIComponent(shareId)}/ws`);
 }
 
 /**
- * shareId の共有の変化を知らせてもらう。onEvent は、知らせが届いたとき（LiveEvent）と、
+ * url の WebSocket から知らせを受け取る。onEvent は、知らせが届いたとき（parse の結果）と、
  * つながった・つなぎ直したとき（null。切れていた間の変化を取り込むため）に呼ぶ。
+ * protocols = サブプロトコル（合言葉を渡すときなど）。parse が null を返す知らせは無視する。
  * 戻り値: 今つながっているか
  */
-export function useLiveSocket(shareId: string | null, onEvent: (e: LiveEvent | null) => void): boolean {
-  const ref = useRef(onEvent);
+export function useEventSocket<E>(
+  url: string | null,
+  protocols: readonly string[] | undefined,
+  parse: (data: string) => E | null,
+  onEvent: (e: E | null) => void,
+): boolean {
+  const ref = useRef({ onEvent, parse });
   useEffect(() => {
-    ref.current = onEvent;
+    ref.current = { onEvent, parse };
   });
   const [connected, setConnected] = useState(false);
+  // 配列は毎回新しく作られるので、中身の文字列で変化を見る
+  const protocolKey = protocols ? JSON.stringify(protocols) : '';
 
   useEffect(() => {
-    if (!shareId || typeof WebSocket === 'undefined') return;
+    if (!url || typeof WebSocket === 'undefined') return;
+    const subprotocols = protocolKey ? (JSON.parse(protocolKey) as string[]) : undefined;
     let ws: WebSocket | null = null;
     let stopped = false;
     let backoff = 1000;
@@ -45,7 +59,7 @@ export function useLiveSocket(shareId: string | null, onEvent: (e: LiveEvent | n
       if (stopped || ws || !visible() || !navigator.onLine) return;
       let sock: WebSocket;
       try {
-        sock = new WebSocket(liveSocketUrl(shareId));
+        sock = subprotocols ? new WebSocket(url, subprotocols) : new WebSocket(url);
       } catch {
         return;
       }
@@ -61,17 +75,12 @@ export function useLiveSocket(shareId: string | null, onEvent: (e: LiveEvent | n
             /* 切れている（onclose でつなぎ直す） */
           }
         }, PING_MS);
-        ref.current(null);
+        ref.current.onEvent(null);
       };
       sock.onmessage = (m) => {
         if (ws !== sock || typeof m.data !== 'string' || m.data === 'pong') return;
-        let e: LiveEvent;
-        try {
-          e = JSON.parse(m.data) as LiveEvent;
-        } catch {
-          return;
-        }
-        if (e && (e.type === 'changed' || e.type === 'gone')) ref.current(e);
+        const e = ref.current.parse(m.data);
+        if (e !== null) ref.current.onEvent(e);
       };
       sock.onclose = () => {
         if (ws !== sock) return;
@@ -118,7 +127,25 @@ export function useLiveSocket(shareId: string | null, onEvent: (e: LiveEvent | n
       window.removeEventListener('online', onOnline);
       close();
     };
-  }, [shareId]);
+  }, [url, protocolKey]);
 
   return connected;
+}
+
+function parseLiveEvent(data: string): LiveEvent | null {
+  try {
+    const e = JSON.parse(data) as LiveEvent;
+    return e && (e.type === 'changed' || e.type === 'gone') ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 連動共有: shareId の共有の変化（曲・権限が変わった・止められた）を知らせてもらう。
+ * onEvent は、知らせが届いたとき（LiveEvent）と、つながった・つなぎ直したとき（null）に呼ぶ。
+ * 戻り値: 今つながっているか
+ */
+export function useLiveSocket(shareId: string | null, onEvent: (e: LiveEvent | null) => void): boolean {
+  return useEventSocket(shareId ? liveSocketUrl(shareId) : null, undefined, parseLiveEvent, onEvent);
 }

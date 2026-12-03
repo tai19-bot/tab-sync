@@ -54,5 +54,8 @@
 - 済み: TAB・コード入力、YouTube 同期再生、TAB 音の合成再生、PWA、リンク共有（固定 `/s/<id>`・連動 `/l/<id>`）、
   奏法記号（表示・入力・保存は保存形式 v3。TAB 音での再現は `playback/timeline.ts` の tech・fromMidi と
   `audio/guitarSynth.ts` の playPluck の opts）
-- 次: 自分の端末どうしの同期（クラウド保存）
+  連動共有の即時反映（Durable Object の WebSocket）、
+  自分の端末どうしの同期（`/api/sync`、Durable Object `SyncSpace`・migration v2。同期リンク `/sync#<id>.<合言葉>` でつなぐ・
+  選んだ曲だけ・削除は30日のごみ箱・消すより直すほうを優先。アプリ側は `src/sync/`）
+- 未: 同期リンクの QR コード表示、サーバーに残している以前の版（1曲5つまで）を戻す画面
 - 保留: 五線譜表示（alphaTab）、Preact への置き換え
